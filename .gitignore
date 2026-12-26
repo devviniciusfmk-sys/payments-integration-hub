@@ -1,0 +1,19 @@
+# secrets
+.env
+.env.*
+!.env.example
+fixtures/secrets/
+
+# node
+node_modules/
+dist/
+build/
+coverage/
+tests/.mongo-uri
+
+# misc
+*.log
+chaos-report.json
+.DS_Store
+.idea/
+.vscode/
