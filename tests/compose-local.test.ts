@@ -44,16 +44,24 @@ test("local compose keeps Mongo on the internal network with a private socket", 
   const mongo = config.services.mongo;
   expect(mongo.ports ?? []).toEqual([]);
   expect(mongo.user).toBe("1234:1234");
-  expect(mongo.tmpfs).toHaveLength(2);
+  expect(mongo.tmpfs).toEqual([
+    "/data/db:uid=1234,gid=1234,mode=0700",
+    "/data/configdb:uid=1234,gid=1234,mode=0700",
+  ]);
   expect(Object.keys(mongo.networks)).toEqual(["chaosnet"]);
   expect(config.networks.chaosnet.internal).toBe(true);
   expect(mongo.command).toContain("--unixSocketPrefix");
+  expect(mongo.command).toContain("--filePermissions");
+  expect(mongo.command[mongo.command.indexOf("--filePermissions") + 1]).toBe(
+    "0700",
+  );
   expect(mongo.command).toContain("127.0.0.1");
   expect(mongo.volumes).toContainEqual(
     expect.objectContaining({
       type: "bind",
       source: "/tmp/hub-compose-test",
       target: "/hub-socket",
+      bind: expect.objectContaining({ create_host_path: false }),
     }),
   );
   expect(JSON.stringify(mongo.healthcheck.test)).toContain("127.0.0.1:27017");
