@@ -1,0 +1,349 @@
+type Anomaly {
+  externalId: String!
+  reason: AnomalyReason!
+}
+
+enum AnomalyReason {
+  AMOUNT_CONFLICT
+  CURRENCY_MISMATCH
+  DISPUTE_WITHOUT_CAPTURE
+  FAILURE_AFTER_SUCCESS
+  MISSING_AMOUNT
+  OVER_CHARGEBACK
+  OVER_REFUND
+  TOO_MANY_EVENTS
+  VOID_AFTER_CAPTURE
+}
+
+union CreateEndpointResult = EndpointSecret | IdempotencyKeyConflict | InvalidEndpointUrl
+
+scalar CurrencyCode
+
+scalar DateTime
+
+type Delivery {
+  attemptCount: Int!
+  attempts(after: String, first: Int): DeliveryAttemptConnection!
+  endpointId: ID!
+  event: PaymentEvent!
+  id: ID!
+  status: DeliveryStatus!
+  updatedAt: DateTime!
+}
+
+type DeliveryAttempt {
+  attemptNo: Int!
+  durationMs: Int!
+  finishedAt: DateTime!
+  httpStatus: Int
+  id: ID!
+  outcome: String!
+  startedAt: DateTime!
+}
+
+type DeliveryAttemptConnection {
+  edges: [DeliveryAttemptEdge!]!
+  pageInfo: PageInfo!
+}
+
+type DeliveryAttemptEdge {
+  cursor: String!
+  node: DeliveryAttempt!
+}
+
+type DeliveryConnection {
+  edges: [DeliveryEdge!]!
+  pageInfo: PageInfo!
+}
+
+type DeliveryEdge {
+  cursor: String!
+  node: Delivery!
+}
+
+input DeliveryFilter {
+  status: DeliveryStatus
+}
+
+type DeliveryNotFound {
+  code: String!
+}
+
+type DeliveryNotRetryable {
+  status: DeliveryStatus!
+}
+
+type DeliveryRetried {
+  deliveryId: ID!
+}
+
+enum DeliveryStatus {
+  CANCELLED
+  DEAD
+  IN_FLIGHT
+  PENDING
+  SUCCEEDED
+}
+
+type DeliveryUpdate {
+  deliveryId: ID
+  endpointId: ID
+  kind: String!
+  status: DeliveryStatus
+  updatedAt: DateTime
+}
+
+type Discrepancy {
+  detectedAt: DateTime!
+  id: ID!
+  kind: String!
+  paymentRef: String!
+  resolvedAt: DateTime
+}
+
+type DiscrepancyConnection {
+  edges: [DiscrepancyEdge!]!
+  pageInfo: PageInfo!
+}
+
+type DiscrepancyEdge {
+  cursor: String!
+  node: Discrepancy!
+}
+
+input DiscrepancyFilter {
+  open: Boolean
+}
+
+type EndpointChanged {
+  endpointId: ID!
+  status: String!
+}
+
+enum EndpointEventType {
+  DISPUTE_CHARGEBACK
+  DISPUTE_CHARGEBACK_REVERSED
+  DISPUTE_OPENED
+  DISPUTE_RESOLVED
+  PAYMENT_AUTHORIZED
+  PAYMENT_CAPTURED
+  PAYMENT_CAPTURE_FAILED
+  PAYMENT_CAPTURE_PENDING
+  PAYMENT_FAILED
+  PAYMENT_REFUNDED
+  PAYMENT_REFUND_FAILED
+  PAYMENT_REFUND_PENDING
+  PAYMENT_REFUND_REVERSED
+  PAYMENT_VOIDED
+}
+
+type EndpointHealth {
+  attemptDurationP95Ms: Int
+  attempts: Int!
+  attemptsFailed: Int!
+  attemptsSucceeded: Int!
+  deliveriesDead: Int!
+  deliveriesSucceeded: Int!
+  endpointId: ID!
+  from: DateTime!
+  lagP95Ms: Long
+  successRate: Float
+  to: DateTime!
+  window: HealthWindow!
+}
+
+type EndpointNotFound {
+  code: String!
+}
+
+type EndpointSecret {
+  description: String
+  endpointId: ID!
+  secret: String
+}
+
+union EndpointTransitionResult = EndpointChanged | EndpointNotFound | InvalidTransition
+
+input EventFilter {
+  receivedFrom: DateTime
+  receivedTo: DateTime
+  type: EventType
+}
+
+enum EventType {
+  DISPUTE_CHARGEBACK
+  DISPUTE_CHARGEBACK_REVERSED
+  DISPUTE_OPENED
+  DISPUTE_RESOLVED
+  PAYMENT_AUTHORIZED
+  PAYMENT_CAPTURED
+  PAYMENT_CAPTURE_FAILED
+  PAYMENT_CAPTURE_PENDING
+  PAYMENT_FAILED
+  PAYMENT_REFUNDED
+  PAYMENT_REFUND_FAILED
+  PAYMENT_REFUND_PENDING
+  PAYMENT_REFUND_REVERSED
+  PAYMENT_VOIDED
+  PROVIDER_UNSUPPORTED
+}
+
+enum HealthWindow {
+  D7
+  H1
+  H24
+}
+
+type IdempotencyKeyConflict {
+  code: String!
+}
+
+type InvalidEndpointUrl {
+  reason: String!
+}
+
+type InvalidTransition {
+  from: String!
+  to: String!
+}
+
+scalar Long
+
+type Mutation {
+  createEndpoint(description: String, eventTypes: [EndpointEventType!]!, idempotencyKey: String!, url: String!): CreateEndpointResult
+  pauseEndpoint(endpointId: ID!): EndpointTransitionResult
+  replayEvents(dryRun: Boolean = false, filter: ReplayFilter!, idempotencyKey: String!): ReplayEventsResult
+  resumeEndpoint(endpointId: ID!): EndpointTransitionResult
+  retryDelivery(deliveryId: ID!, idempotencyKey: String!): RetryDeliveryResult
+  rotateEndpointSecret(endpointId: ID!, idempotencyKey: String!, overlapHours: Int = 24): RotateEndpointSecretResult
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type Payment {
+  anomalies: [Anomaly!]!
+  anomaliesOmitted: Int!
+  capturedMinor: Long!
+  captures: [PaymentMovement!]!
+  capturesOmitted: Int!
+  chargebackAppliedMinor: Long!
+  currency: CurrencyCode
+  currencyConflict: Boolean!
+  disputes: [PaymentMovement!]!
+  disputesOmitted: Int!
+  eventCount: Int!
+  id: ID!
+  lastEventAt: DateTime!
+  netMinor: Long!
+  paymentRef: String!
+  projectedEventCount: Int!
+  projectionVersion: Int!
+  provider: Provider!
+  refundAppliedMinor: Long!
+  refundAwaitingCaptureMinor: Long!
+  refunds: [PaymentMovement!]!
+  refundsOmitted: Int!
+  state: PaymentState!
+}
+
+type PaymentEvent {
+  deliveries(after: String, first: Int): DeliveryConnection!
+  id: ID!
+  occurredAt: DateTime!
+  paymentRef: String!
+  provider: Provider!
+  providerType: String!
+  rawPayload: RawPayload
+  receivedAt: DateTime!
+  type: EventType!
+  typeRank: Int!
+}
+
+type PaymentEventConnection {
+  edges: [PaymentEventEdge!]!
+  pageInfo: PageInfo!
+}
+
+type PaymentEventEdge {
+  cursor: String!
+  node: PaymentEvent!
+}
+
+type PaymentMovement {
+  amountMinor: Long!
+  externalIds: [String!]!
+  externalIdsOmitted: Int!
+  ref: String!
+  status: String!
+}
+
+enum PaymentState {
+  AUTHORIZED
+  CAPTURED
+  CHARGED_BACK
+  DISPUTED
+  FAILED
+  PARTIALLY_REFUNDED
+  PENDING
+  REFUNDED
+  VOIDED
+}
+
+enum Provider {
+  ADYEN
+  PAYPAL
+  STRIPE
+}
+
+type Query {
+  deliveries(after: String, filter: DeliveryFilter, first: Int): DeliveryConnection!
+  delivery(id: ID!): Delivery
+  discrepancies(after: String, filter: DiscrepancyFilter, first: Int): DiscrepancyConnection!
+  endpointHealth(endpointId: ID!, window: HealthWindow!): EndpointHealth
+  event(id: ID!): PaymentEvent
+  events(after: String, filter: EventFilter, first: Int): PaymentEventConnection!
+  payment(id: ID!): Payment
+}
+
+type RawPayload {
+  bodyBase64: String
+  contentType: String!
+  receivedAt: DateTime!
+  sizeBytes: Int!
+}
+
+union ReplayEventsResult = EndpointNotFound | IdempotencyKeyConflict | ReplayResult | ReplayTooLarge
+
+input ReplayFilter {
+  endpointId: ID
+  eventIds: [ID!]
+  receivedFrom: DateTime
+  receivedTo: DateTime
+}
+
+type ReplayResult {
+  count: Int!
+  dryRun: Boolean!
+}
+
+type ReplayTooLarge {
+  count: Int!
+  max: Int!
+}
+
+union RetryDeliveryResult = DeliveryNotFound | DeliveryNotRetryable | DeliveryRetried | IdempotencyKeyConflict
+
+union RotateEndpointSecretResult = EndpointNotFound | EndpointSecret | IdempotencyKeyConflict | RotationInProgress
+
+type RotationInProgress {
+  code: String!
+}
+
+type Subscription {
+  deliveryUpdated(consumerId: String, endpointId: ID): DeliveryUpdate!
+}
