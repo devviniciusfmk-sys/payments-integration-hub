@@ -9,6 +9,7 @@ import * as graphqlIndexes from "../../migrations/0400-graphql-indexes.ts";
 import * as payments from "../../migrations/0500-by-payment-k.ts";
 import * as traces from "../../migrations/0700-event-traces.ts";
 import { createMongoClient } from "./client.ts";
+import { mongoUriError, mongoUriOk } from "./mongo-uri.ts";
 
 export function migrationDecision(
   stored: string | undefined,
@@ -33,15 +34,9 @@ export function migrationChecksum(name = collections.migrationName): string {
 export function mongoTarget(
   env: NodeJS.ProcessEnv,
 ): { uri: string; dbName: string } | { error: string } {
-  if (env.MONGODB_URI === "") {
-    return { error: "MONGODB_URI is missing or has no replicaSet" };
-  }
   const uri = env.MONGODB_URI ?? "mongodb://rs0:27017/hub?replicaSet=rs0";
-  const uriOk =
-    uri.startsWith("mongodb+srv://") ||
-    (uri.startsWith("mongodb://") && uri.includes("replicaSet="));
-  if (!uriOk) {
-    return { error: "MONGODB_URI is missing or has no replicaSet" };
+  if (!mongoUriOk(uri)) {
+    return { error: mongoUriError };
   }
   if (env.MONGODB_DB === "") {
     return { error: "MONGODB_DB is invalid" };

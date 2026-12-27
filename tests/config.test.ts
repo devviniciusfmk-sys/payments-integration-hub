@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { chaosRefusal, readConfig } from "../src/config.ts";
+import { mongoTarget } from "../src/db/migrate.ts";
 
 const marker = "super-secret-marker";
 
@@ -106,23 +107,6 @@ test("a synthetic key of 32 bytes is accepted", () => {
     ENCRYPTION_KEYS: `v1:${key}`,
     ENCRYPTION_ACTIVE_KEY: "v1",
   };
-  const socket = "mongodb://%2Ftmp%2Fdemo%2Fmongo.sock/?replicaSet=rs0";
-  for (const suffix of [
-    "",
-    "&directConnection=false",
-    "&directConnection=1",
-    "&directConnection=true&directConnection=false",
-    "&appName=directConnection=true",
-    "#directConnection=true",
-  ]) {
-    const invalid = readConfig({ ...env, MONGODB_URI: socket + suffix });
-    expect(!invalid.ok && invalid.messages.join(" ")).toContain(
-      "socket connections require directConnection=true",
-    );
-  }
-  expect(
-    readConfig({ ...env, MONGODB_URI: socket + "&directConnection=true" }).ok,
-  ).toBe(true);
   const result = readConfig(env);
   expect(result.ok && result.config.host).toBe("127.0.0.1");
   expect(result.ok && result.config.telemetryEnabled).toBe(false);
@@ -177,5 +161,34 @@ test("ignores third-party telemetry settings and near misses", () => {
     "Mabc_TELEMETRY_ENABLED",
   ]) {
     expect(readConfig({ [name]: "true" })).toEqual(readConfig({}));
+  }
+});
+
+test("configuration and migrations require a single directly connected replica set socket", () => {
+  const host = "%2Ftmp%2Fdemo%2Fmongo.sock";
+  const socket = `mongodb://${host}/?replicaSet=rs0`;
+  const error =
+    "MONGODB_URI requires a replica set and socket connections require directConnection=true";
+  for (const uri of [
+    socket,
+    `${socket}&directConnection=false`,
+    `${socket}&directConnection=1`,
+    `${socket}&directConnection=true&directConnection=false`,
+    `${socket}&appName=directConnection=true`,
+    `${socket}#directConnection=true`,
+    `mongodb://${host},%2Ftmp%2Fother.sock/?replicaSet=rs0&directConnection=true`,
+    `mongodb://${host}/?replicaSet=&directConnection=true`,
+  ]) {
+    const result = readConfig({ MONGODB_URI: uri });
+    expect(!result.ok && result.messages).toContain(error);
+    expect(mongoTarget({ MONGODB_URI: uri })).toEqual({ error });
+  }
+  for (const uri of [
+    `${socket}&directConnection=true`,
+    "mongodb://mongo:27017/hub?replicaSet=rs0",
+  ]) {
+    const result = readConfig({ MONGODB_URI: uri });
+    expect(result.ok || !result.messages.includes(error)).toBe(true);
+    expect(mongoTarget({ MONGODB_URI: uri })).toEqual({ uri, dbName: "hub" });
   }
 });

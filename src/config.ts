@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { z } from "zod";
+import { mongoUriError, mongoUriOk } from "./db/mongo-uri.ts";
 
 const nodeEnvs = ["development", "test", "production"] as const;
 const logLevels = [
@@ -96,37 +97,6 @@ function readInt(
     return "invalid";
   }
   return value;
-}
-
-function uriOk(raw: string | undefined): boolean {
-  if (!raw) {
-    return false;
-  }
-  if (raw.startsWith("mongodb+srv://")) {
-    return true;
-  }
-  if (!raw.startsWith("mongodb://") || !raw.includes("replicaSet=")) {
-    return false;
-  }
-  const authority = raw.slice("mongodb://".length).split(/[/?#]/, 1)[0] ?? "";
-  const hosts = authority.slice(authority.lastIndexOf("@") + 1).split(",");
-  if (!hosts.some((host) => /%2f|\.sock$/i.test(host))) {
-    return true;
-  }
-  try {
-    const uri = new URL(raw);
-    const direct = [...uri.searchParams].filter(
-      ([name]) => name.toLowerCase() === "directconnection",
-    );
-    return (
-      hosts.length === 1 &&
-      Boolean(uri.searchParams.get("replicaSet")) &&
-      direct.length === 1 &&
-      direct[0]?.[1] === "true"
-    );
-  } catch {
-    return false;
-  }
 }
 
 function parseKeys(
@@ -248,10 +218,8 @@ export function readConfig(env: NodeJS.ProcessEnv): ReadResult {
   if (port === "invalid") {
     messages.push("PORT must be between 1024 and 65535");
   }
-  if (!uriOk(data.MONGODB_URI)) {
-    messages.push(
-      "MONGODB_URI requires a replica set and socket connections require directConnection=true",
-    );
+  if (!mongoUriOk(data.MONGODB_URI)) {
+    messages.push(mongoUriError);
   }
   if (!data.MONGODB_DB || !/^[a-z][a-z0-9_]{0,38}$/.test(data.MONGODB_DB)) {
     messages.push("MONGODB_DB is invalid");
