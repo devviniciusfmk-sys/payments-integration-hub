@@ -2,6 +2,17 @@
 
 Use a clean checkout of the candidate in an isolated environment. Record its full commit SHA, configuration, UTC times, command and exit status. Preserve the original evidence and record SHA-256 hashes. Use synthetic data and remove credentials and private identifiers from any material intended for sharing. Keep each commit's results separate.
 
+## Prepare pinned images on a clean machine
+
+The demo and chaos launchers use `--pull never`. In the candidate checkout, list the exact images used by both launchers before running them.
+
+```bash
+CHAOS_SHA="$(git rev-parse HEAD)" docker compose --env-file .env.example \
+  -f docker-compose.chaos.yml --profile chaos config --images
+```
+
+For each distinct reference from the output, run `docker image pull IMAGE_REF` with the full reference, including its digest. Confirm each reference is available with `docker image inspect IMAGE_REF` on the same local Docker daemon the launchers will use. Record the full references with the evidence.
+
 ## GraphiQL and Jaeger
 
 Use the [local start procedure](../README.md#start-locally) for GraphiQL. Capture a real browser session with a successful query and redact credentials. The query must run against the checkout being documented.
