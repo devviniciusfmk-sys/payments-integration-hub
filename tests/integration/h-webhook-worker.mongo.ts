@@ -7,6 +7,7 @@ import {
   endpointCount,
   withWebhookFixture,
 } from "../../scripts/bench/webhooks.ts";
+import { demoMongoUri } from "../../scripts/demo-mongo-socket.ts";
 import {
   localReplicaUri,
   withFixtureDb,
@@ -14,7 +15,10 @@ import {
 import { workOnce } from "../../src/worker/process.ts";
 
 test("signed webhook queues an original per endpoint and B delivers each one exactly once", async () => {
-  const uri = localReplicaUri(process.env.H_TEST_MONGO_URI, "H_TEST_MONGO_URI");
+  const socket = process.env.H_TEST_MONGO_SOCKET;
+  const uri = socket
+    ? demoMongoUri(socket)
+    : localReplicaUri(process.env.H_TEST_MONGO_URI, "H_TEST_MONGO_URI");
   await withFixtureDb(uri, "h_test", async (db) => {
     await initMongo(db);
     await initWorker(db);

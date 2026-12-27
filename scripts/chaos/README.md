@@ -1,10 +1,18 @@
 # Chaos recovery
 
-This exercise checks whether deliveries finish after a worker interruption and a temporary MongoDB outage. Use an isolated, disposable environment and synthetic payments. Keep the chaos network internal. The base [Compose profile](../../docker-compose.chaos.yml) publishes no ports. The [local overlay](../../docker-compose.local.yml) serves the separate developer demo.
+This exercise checks whether deliveries finish after a worker interruption and a temporary MongoDB outage. Use an isolated, disposable environment and synthetic payments. Keep the chaos network internal. The base [Compose profile](../../docker-compose.chaos.yml) publishes no ports. The [local overlay](../../docker-compose.local.yml) belongs to the separate developer demo.
 
 ## Prepare the exercise
 
-- Use a clean checkout and record the full commit SHA. Give the exercise a unique run ID of six to thirty-two lowercase letters or digits and a matching `hubchaos-<run ID>` project name. Supply the commit as `CHAOS_SHA`.
+- Use a clean checkout, Node.js 24, installed dependencies and the pinned images already present on a local Docker daemon. Load disposable settings and point `CHAOS_AUTH_TOKENS_FILE` at the private fixture file prepared for the exercise.
+- Run the authorized exercise in the foreground through the lifecycle launcher. Replace `EXERCISE_COMMAND` and its arguments with the exercise program. The launcher starts the stack and supplies `CHAOS_RUN_ID`, `CHAOS_SHA`, `COMPOSE_PROJECT_NAME` and the selected local `DOCKER_HOST` to that program.
+
+```text
+bash scripts/chaos/run.sh EXERCISE_COMMAND [ARG ...]
+```
+
+- Each invocation chooses a fresh Compose project and refuses a collision. Write evidence outside the disposable stack. The launcher stops and removes its verified containers, networks and disposable MongoDB volumes after the command finishes, fails or receives INT/TERM. Docker startup settles before cleanup begins. Keep the launcher and its exercise command running until the evidence has been copied out.
+- Cleanup checks the pre-start inventory, creation time and all ownership labels. Resources with incomplete proof are left in place and the command reports an error. It cannot complete after SIGKILL, a host outage or a Docker daemon that stops responding. Use the reported project and original daemon when investigating incomplete cleanup.
 - Use the project's own MongoDB replica set, data and config volumes, worker, API and fake receiver. Use disposable credentials. Keep the target inventory and resource limits with the evidence.
 - Before any interruption, independently verify that the targets belong to the run. The [MongoDB preflight](check-mongo.ts) checks container identity, network, mounts and volume consumers. A mismatch stops the exercise. Preserve the volume identities across recovery.
 - Use synthetic event IDs `evt_chaos_<run ID>_0` through `evt_chaos_<run ID>_999`. Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.

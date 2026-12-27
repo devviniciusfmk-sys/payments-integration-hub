@@ -19,30 +19,25 @@ flowchart LR
 
 ## Start locally
 
-Use a fresh checkout on Linux with Bash, Node.js 24, npm and Docker Compose backed by a local Docker socket. Keep ports 27017 and 3000 free. Install dependencies with `npm ci`. Then start MongoDB, the API and the delivery worker.
+Use a fresh checkout on Linux with Bash, Node.js 24, npm and Docker Compose 2.24.4 or later. Use a local Docker Unix socket and have the pinned MongoDB image available. Run with a non-root Linux UID and GID. Use rootful Docker without user-namespace remapping so the MongoDB process maps to the same host user and group. The API listens on `127.0.0.1:3000`. Install dependencies with `npm ci`, then start MongoDB, the API and the delivery worker.
 
 ```bash
 bash scripts/start-local.sh
 ```
 
-Once the API reports it is ready, open GraphiQL at `http://127.0.0.1:3000/graphql`. In the Headers pane, set `Authorization` to `Bearer ` followed by the token from the file path printed at startup. Try `{ events(first: 5) { edges { node { id } } } }`. The API database starts empty.
+Once the API reports it is ready, open GraphiQL at `http://127.0.0.1:3000/graphql`. In the Headers pane, set `Authorization` to `Bearer ` followed by the token from the file path printed at startup. Try `{ events(first: 5) { edges { node { id } } } }`. The API database starts empty and lives in memory for the duration of the run.
 
-Each launch creates new credentials outside the checkout. The launcher adds a bridge for the local MongoDB project and publishes its port on IPv4 loopback. Jaeger and the chaos exercise have separate setup.
+The launcher applies the local Compose overlay only to start MongoDB. MongoDB binds TCP to the container's own loopback for its replica set. The host application reaches it through a Unix socket in a fresh, short directory under `/tmp`. Both the directory and socket require mode `0700`. Processes with the same host UID and privileged administrators can access it. Use synthetic data and a trusted local environment. Jaeger and the chaos exercise have separate setup.
 
 ## Run the demo
 
-With the disposable replica set running, use a second terminal in the same checkout.
-
-```bash
-H_TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' \
-  npm run test:handoff:mongo
-```
+Keep the launcher running and copy the full `Demo command` it prints into a second terminal in the same checkout, using the same host user. The command sets `H_TEST_MONGO_SOCKET` to this run's socket and invokes `npm run test:handoff:mongo`.
 
 The demo uses a temporary database. It sends a signed synthetic Stripe event twice to its own loopback API. The first request queues an original for each of two endpoints. The duplicate adds none. The demo starts its own local HTTP receiver and runs the worker’s delivery code against it. The receiver verifies both signatures. The test checks the stored attempts and removes its temporary database.
 
 ## Stop locally
 
-Press Ctrl+C in the launcher terminal to stop the API and worker. MongoDB stays available for the demo. When finished, run the exact `stop mongo` command printed by the launcher. It targets that launch’s Docker socket and Compose project, frees port 27017 and keeps the MongoDB data volumes. Use it after a failed launch too if the command was printed. The printed credentials directory stays on disk. Keep it private.
+Press Ctrl+C in the launcher terminal after the demo. The launcher stops the API and worker, then removes the containers, networks and disposable volumes it can verify belong to this run. It also removes the run's credentials and its verified private socket. Demo data disappears when MongoDB stops. Incomplete ownership checks leave those Docker resources in place and report an error with the project name. After SIGKILL, host failure or loss of the Docker daemon, inspect that project on the original daemon before any cleanup.
 
 ## Explore the hub
 
