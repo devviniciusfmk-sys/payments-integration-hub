@@ -1,0 +1,15 @@
+# Scaling
+
+| Scenario | Evidence | First bottleneck |
+| --- | --- | --- |
+| Baseline | The isolated benchmark is pending. | Unmeasured. |
+| Tenfold workload | Unmeasured. | Unmeasured. |
+| Hundredfold workload | Unmeasured. | Unmeasured. |
+
+Keep the machine, exact source commit, workload and command with each original run. The [evidence protocol](EXTERNAL-VERIFICATION.md#performance) describes the required rounds and the validated summary. Link reported figures to fields in that summary. Record the ingress request rate and tail latency, successful deliveries per second, tail latency of successful queue claims, and MongoDB operation counters and CPU per phase. These separate phases describe the measured fixture. Steady-state capacity under simultaneous traffic requires its own measurement.
+
+The local fixture uses signed requests and the real worker with a loopback receiver. The reconciliation phase loads a prepared set of synthetic payment projections and a complete gateway snapshot for one tenant and provider. It times the transaction separately and has a ten-second acceptance threshold. A run beyond that threshold still writes its evidence and exits with an error. The job holds the pair's data and differences in memory. It batches the IDs used to close discrepancies so one filter does not approach MongoDB's BSON command size limit. During the transaction it rechecks whether the set of connections changed while the gateway snapshot was being collected.
+
+The proposed range shard key for `events` is `{tenantId, connectionId, externalId}` in ascending order. Its fields, in that order, are the unique index enforcing webhook idempotency. Tenant-scoped queries can narrow routing to matching ranges, and a query with the complete key can target a single shard. A broad tenant query may still reach multiple shards if that tenant's ranges are split. Connection and external identifiers add cardinality. The benefit depends on the actual distribution of the leading values. A large tenant or a concentrated write pattern can make some chunks hotter than others.
+
+The proposed key for `deliveries` is `{tenantId, _id}` in ascending order. Tenant-scoped reads can narrow routing, but a global next-job claim has no tenant in its filter and would fan out. The [architecture decision](DECISIONS.md) keeps the event and delivery writes in one transaction today. Move the queue claim off MongoDB before sharding the delivery store, and preserve the durable handoff from the event transaction.
