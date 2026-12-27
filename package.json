@@ -1,0 +1,58 @@
+{
+  "name": "payments-integration-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "packageManager": "npm@11.21.3",
+  "scripts": {
+    "start": "bash scripts/with-rs0.sh node --env-file-if-exists=.env --experimental-strip-types src/main.ts",
+    "migrate": "bash scripts/with-rs0.sh node --env-file-if-exists=.env --experimental-strip-types src/db/migrate.ts",
+    "fixtures": "node --experimental-strip-types scripts/fixtures.ts",
+    "check:rs0": "bash scripts/check-rs0.sh",
+    "docs:check": "node --experimental-strip-types scripts/docs-check.ts",
+    "graphql:check": "node --experimental-strip-types scripts/graphql-check.ts",
+    "ci:local": "biome ci . && tsc --noEmit && vitest run && npm run docs:check && npm run graphql:check",
+    "slo:check": "bash scripts/slo-check.sh",
+    "test:graphql:mongo": "node --experimental-strip-types scripts/check-graphql-mongo.ts",
+    "test": "vitest run",
+    "test:adyen:mongo": "node tests/ingress/adyen-mongo.ts",
+    "test:ingress:mongo": "node tests/ingress/mongo.ts",
+    "worker": "bash scripts/with-rs0.sh node src/worker/main.ts",
+    "keys:rotate": "bash scripts/with-rs0.sh node scripts/rotate-keys.ts",
+    "test:worker:mongo": "node --test tests/integration/worker.mongo.ts",
+    "reconcile": "bash scripts/with-rs0.sh node scripts/reconcile.ts",
+    "test:reconciliation:mongo": "node --test tests/integration/reconciliation.mongo.ts",
+    "test:handoff:mongo": "node --test tests/integration/h-webhook-worker.mongo.ts",
+    "bench": "node scripts/bench.ts",
+    "payments:reproject": "bash scripts/with-rs0.sh node --experimental-strip-types scripts/reproject-payments.ts"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/otlp-transformer": "0.303.0",
+    "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-metrics": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0",
+    "@pothos/core": "4.18.2",
+    "@pothos/plugin-relay": "4.9.1",
+    "@pothos/plugin-scope-auth": "4.6.0",
+    "dataloader": "2.2.3",
+    "fastify": "5.12.10",
+    "graphql": "17.1.0",
+    "graphql-yoga": "6.2.1",
+    "mongodb": "8.0.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@testcontainers/mongodb": "12.2.4",
+    "@types/node": "24.10.4",
+    "fast-check": "5.0.1",
+    "standardwebhooks": "1.4.2",
+    "testcontainers": "12.2.4",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
