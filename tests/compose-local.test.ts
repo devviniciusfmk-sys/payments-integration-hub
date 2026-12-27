@@ -17,7 +17,16 @@ function composeConfig(extraFiles: string[]) {
       "--format",
       "json",
     ],
-    { encoding: "utf8", env: { ...process.env, CHAOS_SHA: "a".repeat(40) } },
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CHAOS_SHA: "a".repeat(40),
+        HUB_MONGO_SOCKET_DIR: "/tmp/hub-compose-test",
+        HUB_MONGO_UID: "1234",
+        HUB_MONGO_GID: "1234",
+      },
+    },
   );
   return JSON.parse(config);
 }
@@ -30,21 +39,22 @@ test("isolated compose keeps Mongo on an internal network without ports", () => 
   expect(config.networks.localmongo).toBeUndefined();
 });
 
-test("local compose publishes Mongo on a dedicated bridge and IPv4 loopback", () => {
+test("local compose keeps Mongo on the internal network with a private socket", () => {
   const config = composeConfig(["-f", "docker-compose.local.yml"]);
-  expect(config.services.mongo.ports).toEqual([
-    expect.objectContaining({
-      host_ip: "127.0.0.1",
-      published: "27017",
-      target: 27017,
-      protocol: "tcp",
-    }),
-  ]);
-  expect(config.services.mongo.networks.localmongo).toBeDefined();
-  expect(config.networks.localmongo.driver).toBe("bridge");
-  expect(config.networks.localmongo.internal).not.toBe(true);
+  const mongo = config.services.mongo;
+  expect(mongo.ports ?? []).toEqual([]);
+  expect(mongo.user).toBe("1234:1234");
+  expect(mongo.tmpfs).toHaveLength(2);
+  expect(Object.keys(mongo.networks)).toEqual(["chaosnet"]);
   expect(config.networks.chaosnet.internal).toBe(true);
-  for (const name of ["migrate", "api", "worker", "fake-receiver"]) {
-    expect(config.services[name].networks.localmongo).toBeUndefined();
-  }
+  expect(mongo.command).toContain("--unixSocketPrefix");
+  expect(mongo.command).toContain("127.0.0.1");
+  expect(mongo.volumes).toContainEqual(
+    expect.objectContaining({
+      type: "bind",
+      source: "/tmp/hub-compose-test",
+      target: "/hub-socket",
+    }),
+  );
+  expect(JSON.stringify(mongo.healthcheck.test)).toContain("127.0.0.1:27017");
 });
