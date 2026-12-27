@@ -7,6 +7,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -159,6 +160,21 @@ setInterval(() => {}, 100);
         self.assertTrue(all(call[0] == "remove" for call in calls[2:]))
         self.assertEqual(self.state(), self.foreign)
 
+    def test_hangup_during_partial_chaos_start_waits_for_cleanup(self):
+        self.settings(slow_up=True, late_foreign=True)
+        code, log = self.invoke(
+            sig=signal.SIGHUP,
+            trigger=lambda _: (self.root / "up-in-progress").exists(),
+        )
+        self.assertEqual(code, 129, log)
+        started, completed, *removals = self.calls()
+        self.assertEqual(completed, ["up-complete", started[1]])
+        self.assertEqual(len(removals), 8)
+        self.assertTrue(all(call[0] == "remove" for call in removals))
+        after = self.state()
+        self.assertEqual(after["container"].pop()["Name"], "/third-party-new-1")
+        self.assertEqual(after, self.foreign)
+
     def test_demo_interrupt_stops_both_apps_and_cleans_credentials(self):
         code, log = self.invoke("local", sig=signal.SIGINT, trigger=lambda out: out.count("started ") == 2)
         self.assertEqual(code, 130, log)
@@ -166,6 +182,39 @@ setInterval(() => {}, 100);
             self.assertEqual((self.checkout / f"{entry}.stopped").read_text(), "SIGINT")
         self.assertEqual(self.state(), self.foreign)
         self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_demo_hangup_stops_both_apps_and_cleans_resources(self):
+        code, log = self.invoke(
+            "local", sig=signal.SIGHUP, trigger=lambda out: out.count("started ") == 2,
+        )
+        self.assertEqual(code, 129, log)
+        for entry in ("src/main.ts", "src/worker/main.ts"):
+            self.assertEqual((self.checkout / f"{entry}.stopped").read_text(), "SIGTERM")
+        [directory] = self.socket_directories()
+        self.assertFalse(directory.exists())
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        self.assertEqual(self.state(), self.foreign)
+
+    def test_chaos_hangup_stops_workload_and_cleans_resources(self):
+        program = """
+import signal
+import sys
+
+def stop(received, frame):
+    print("workload stopped by " + signal.Signals(received).name, flush=True)
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, stop)
+print("workload ready", flush=True)
+signal.pause()
+"""
+        code, log = self.invoke(
+            "chaos", sys.executable, "-c", program,
+            sig=signal.SIGHUP, trigger=lambda out: "workload ready" in out,
+        )
+        self.assertEqual(code, 129, log)
+        self.assertIn("workload stopped by SIGTERM", log)
+        self.assertEqual(self.state(), self.foreign)
 
     def socket_directories(self):
         return [Path(call[1]) for call in self.calls() if call[0] == "socket-directory"]

@@ -38,10 +38,11 @@ function terminateChildren(signal) {
   forceStop ??= setTimeout(() => stopChildren("SIGKILL"), 40_000).unref();
 }
 
-for (const signal of ["SIGINT", "SIGTERM"]) {
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
     shutdown ??= signal;
-    terminateChildren(signal);
+    // A closed terminal uses the same graceful shutdown as SIGTERM.
+    terminateChildren(signal === "SIGHUP" ? "SIGTERM" : signal);
   });
 }
 
@@ -93,7 +94,7 @@ async function demo(path, uri) {
     // Both processes are expected to stay up until the launcher is stopped.
     return first || 1;
   } finally {
-    terminateChildren("SIGTERM");
+    if (!shutdown) terminateChildren("SIGTERM");
     await results;
   }
 }
