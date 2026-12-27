@@ -129,7 +129,7 @@ test("a synthetic key of 32 bytes is accepted", () => {
 });
 
 test("rejects retired numeric telemetry names even with the current setting", () => {
-  for (const number of [0, 5, 555, 999]) {
+  for (const number of [0, 5, 123, 555, 999]) {
     const digits = String(number).padStart(3, "0");
     for (const current of [{}, { HUB_TELEMETRY_ENABLED: "true" }]) {
       expect(
@@ -148,6 +148,10 @@ test("ignores third-party telemetry settings and near misses", () => {
   for (const name of [
     "EXTERNAL_TELEMETRY_ENABLED",
     "OTEL_TELEMETRY_ENABLED",
+    "DD_TELEMETRY_ENABLED",
+    "OTHER_SERVICE_TELEMETRY_ENABLED",
+    "M123_OTHER_ENABLED",
+    "M123_TELEMETRY_ENABLED_X",
     "M12_TELEMETRY_ENABLED",
     "M1234_TELEMETRY_ENABLED",
     "m123_TELEMETRY_ENABLED",
