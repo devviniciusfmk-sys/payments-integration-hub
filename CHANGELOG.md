@@ -12,3 +12,4 @@
 - Breaking schema changes still require manual review. The schema comparator and its tests are not included.
 - Telemetry settings with an uppercase M and exactly three ASCII digits before `_TELEMETRY_ENABLED` now prevent startup, even when the current setting is present. Replace those settings with `HUB_TELEMETRY_ENABLED`. Third-party namespaces outside this pattern are unaffected.
 - Application startup and migrations now require MongoDB socket URIs to specify a single socket host, a nonempty replica set and `directConnection=true`.
+- The local demo connects to MongoDB through a private socket and no longer publishes port 27017. The launcher supplies `HUB_MONGO_UID`, `HUB_MONGO_GID` and `HUB_MONGO_SOCKET_DIR` and cleans up the resources it can verify belong to the run when it exits.
