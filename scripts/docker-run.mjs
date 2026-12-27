@@ -150,6 +150,11 @@ try {
   try {
     // The Compose startup command has settled before cleanup can begin.
     if (attempted) await cycle.cleanup();
+  } catch (error) {
+    console.error(error.message);
+    code ||= 1;
+  }
+  try {
     socket?.cleanup();
   } catch (error) {
     console.error(error.message);

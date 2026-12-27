@@ -375,6 +375,58 @@ signal.pause()
         self.assertEqual(after["volume"], self.foreign["volume"])
         self.assertEqual(len(after["network"]), 2)
 
+    def test_preserves_replacements_with_matching_compose_labels(self):
+        program = """
+import json
+import os
+from pathlib import Path
+import sys
+
+state_file = Path(os.environ["SIM_STATE"]) / "state.json"
+state = json.loads(state_file.read_text())
+kind, field, value = sys.argv[1:]
+state[kind][-1][field] = value
+state[kind][-1]["replacement"] = True
+state_file.write_text(json.dumps(state))
+"""
+        replacements = (
+            ("container", "Id", "9" * 64),
+            ("network", "Id", "9" * 64),
+            ("volume", "CreatedAt", "2026-01-01T00:03:00Z"),
+        )
+        for kind, field, value in replacements:
+            with self.subTest(kind=kind):
+                (self.root / "state.json").write_text(json.dumps(self.foreign))
+                code, log = self.invoke("chaos", sys.executable, "-c", program, kind, field, value)
+                self.assertEqual(code, 1, log)
+                self.assertIn("Cleanup incomplete", log)
+                after = self.state()
+                replacement = after[kind].pop()
+                self.assertTrue(replacement["replacement"])
+                self.assertEqual(replacement[field], value)
+                self.assertEqual(after, self.foreign)
+                self.assertNotIn(["remove", kind, replacement["Name"]], self.calls())
+
+    def test_demo_preserves_replacement_and_cleans_private_files(self):
+        def replace_mongo(log):
+            if log.count("started ") != 2:
+                return False
+            state = self.state()
+            state["container"][-1]["Id"] = "9" * 64
+            state["container"][-1]["replacement"] = True
+            (self.root / "state.json").write_text(json.dumps(state))
+            return True
+
+        code, log = self.invoke("local", sig=signal.SIGHUP, trigger=replace_mongo)
+        self.assertEqual(code, 129, log)
+        self.assertIn("Cleanup incomplete", log)
+        after = self.state()
+        self.assertTrue(after["container"].pop()["replacement"])
+        self.assertEqual(after, self.foreign)
+        [directory] = self.socket_directories()
+        self.assertFalse(directory.exists())
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

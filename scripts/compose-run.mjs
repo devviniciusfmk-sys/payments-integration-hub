@@ -215,8 +215,9 @@ export async function composeRun({ repo, project, sha, socket }) {
   if (!Number.isFinite(clock))
     throw new Error("Docker creation time could not be recorded");
   const started = Math.floor(clock / 1000) * 1000;
+  const observed = new Map();
 
-  async function cleanup() {
+  async function visitOwnedResources(visit) {
     let failed = false;
     for (const [type, [, role]] of Object.entries(types)) {
       try {
@@ -236,12 +237,12 @@ export async function composeRun({ repo, project, sha, socket }) {
             const key = expected[type].get(name);
             const actualId =
               type === "volume" ? name : (resource.Id ?? resource.ID);
-            const created = Date.parse(resource.CreatedAt ?? resource.Created);
+            const createdAt = resource.CreatedAt ?? resource.Created;
             if (
               !key ||
               id !== actualId ||
               before[type].has(id) ||
-              !(created >= started) ||
+              !(Date.parse(createdAt) >= started) ||
               labels?.[ownerLabel] !== owner ||
               labels["hub.chaos"] !== "1" ||
               labels["hub.sha"] !== sha ||
@@ -250,12 +251,7 @@ export async function composeRun({ repo, project, sha, socket }) {
             ) {
               throw new Error("Resource ownership could not be verified");
             }
-            await docker([
-              type,
-              "rm",
-              ...(type === "container" ? ["--force"] : []),
-              id,
-            ]);
+            await visit(type, name, id, createdAt);
           } catch {
             failed = true;
           }
@@ -264,7 +260,34 @@ export async function composeRun({ repo, project, sha, socket }) {
         failed = true;
       }
     }
-    if (failed)
+    return !failed;
+  }
+
+  async function captureIdentities() {
+    const complete = await visitOwnedResources((type, name, id, createdAt) => {
+      observed.set(`${type}:${name}`, { id, createdAt });
+    });
+    if (!complete)
+      throw new Error(
+        `Resource identities could not be recorded for ${project}`,
+      );
+  }
+
+  async function cleanup() {
+    const complete = await visitOwnedResources(
+      async (type, name, id, createdAt) => {
+        const original = observed.get(`${type}:${name}`);
+        if (!original || original.id !== id || original.createdAt !== createdAt)
+          throw new Error("Resource identity could not be verified");
+        await docker([
+          type,
+          "rm",
+          ...(type === "container" ? ["--force"] : []),
+          id,
+        ]);
+      },
+    );
+    if (!complete)
       throw new Error(
         `Cleanup incomplete for ${project}; inspect its labeled resources on the original socket`,
       );
@@ -273,21 +296,27 @@ export async function composeRun({ repo, project, sha, socket }) {
   return {
     env,
     cleanup,
-    up: (services) =>
-      docker(
-        [
-          ...labeled,
-          "up",
-          "-d",
-          "--wait",
-          "--wait-timeout",
-          "150",
-          "--no-build",
-          "--pull",
-          "never",
-          ...services,
-        ],
-        { input },
-      ),
+    async up(services) {
+      try {
+        await docker(
+          [
+            ...labeled,
+            "up",
+            "-d",
+            "--wait",
+            "--wait-timeout",
+            "150",
+            "--no-build",
+            "--pull",
+            "never",
+            ...services,
+          ],
+          { input },
+        );
+      } finally {
+        // An unsuccessful start can still have created resources.
+        await captureIdentities();
+      }
+    },
   };
 }
