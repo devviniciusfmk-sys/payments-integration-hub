@@ -1,0 +1,11 @@
+services:
+  mongo:
+    ports:
+      - "127.0.0.1:27017:27017"
+    networks:
+      localmongo: {}
+
+networks:
+  localmongo:
+    driver: bridge
+    internal: false
