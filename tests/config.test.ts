@@ -106,6 +106,23 @@ test("a synthetic key of 32 bytes is accepted", () => {
     ENCRYPTION_KEYS: `v1:${key}`,
     ENCRYPTION_ACTIVE_KEY: "v1",
   };
+  const socket = "mongodb://%2Ftmp%2Fdemo%2Fmongo.sock/?replicaSet=rs0";
+  for (const suffix of [
+    "",
+    "&directConnection=false",
+    "&directConnection=1",
+    "&directConnection=true&directConnection=false",
+    "&appName=directConnection=true",
+    "#directConnection=true",
+  ]) {
+    const invalid = readConfig({ ...env, MONGODB_URI: socket + suffix });
+    expect(!invalid.ok && invalid.messages.join(" ")).toContain(
+      "socket connections require directConnection=true",
+    );
+  }
+  expect(
+    readConfig({ ...env, MONGODB_URI: socket + "&directConnection=true" }).ok,
+  ).toBe(true);
   const result = readConfig(env);
   expect(result.ok && result.config.host).toBe("127.0.0.1");
   expect(result.ok && result.config.telemetryEnabled).toBe(false);

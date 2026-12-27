@@ -105,7 +105,28 @@ function uriOk(raw: string | undefined): boolean {
   if (raw.startsWith("mongodb+srv://")) {
     return true;
   }
-  return raw.startsWith("mongodb://") && raw.includes("replicaSet=");
+  if (!raw.startsWith("mongodb://") || !raw.includes("replicaSet=")) {
+    return false;
+  }
+  const authority = raw.slice("mongodb://".length).split(/[/?#]/, 1)[0] ?? "";
+  const hosts = authority.slice(authority.lastIndexOf("@") + 1).split(",");
+  if (!hosts.some((host) => /%2f|\.sock$/i.test(host))) {
+    return true;
+  }
+  try {
+    const uri = new URL(raw);
+    const direct = [...uri.searchParams].filter(
+      ([name]) => name.toLowerCase() === "directconnection",
+    );
+    return (
+      hosts.length === 1 &&
+      Boolean(uri.searchParams.get("replicaSet")) &&
+      direct.length === 1 &&
+      direct[0]?.[1] === "true"
+    );
+  } catch {
+    return false;
+  }
 }
 
 function parseKeys(
@@ -228,7 +249,9 @@ export function readConfig(env: NodeJS.ProcessEnv): ReadResult {
     messages.push("PORT must be between 1024 and 65535");
   }
   if (!uriOk(data.MONGODB_URI)) {
-    messages.push("MONGODB_URI is missing or has no replicaSet");
+    messages.push(
+      "MONGODB_URI requires a replica set and socket connections require directConnection=true",
+    );
   }
   if (!data.MONGODB_DB || !/^[a-z][a-z0-9_]{0,38}$/.test(data.MONGODB_DB)) {
     messages.push("MONGODB_DB is invalid");
