@@ -23,7 +23,15 @@ test("two CLI runs print distinct, reusable queries on the launcher's GraphQL AP
     assert.ok(stdout.includes("The duplicate returned the original event ID."));
     const marker = `Run in GraphiQL at ${origin}:\n`;
     assert.ok(stdout.includes(marker));
-    return stdout.split(marker)[1].trim();
+    const delivery = stdout.match(
+      /^Delivery DEAD: HTTP 422, webhook-id (msg_[a-f0-9]{24})\nReceiver fixed\. GraphQL retryDelivery accepted the same delivery\.\nDelivery SUCCEEDED: HTTP 204, webhook-id (msg_[a-f0-9]{24})$/m,
+    );
+    assert.ok(
+      delivery,
+      "Expected the failed delivery, manual retry and successful delivery in order",
+    );
+    assert.equal(delivery[1], delivery[2]);
+    return { query: stdout.split(marker)[1].trim(), webhookId: delivery[1] };
   }
   async function execute(query: string) {
     const response = await fetch(origin, {
@@ -42,9 +50,10 @@ test("two CLI runs print distinct, reusable queries on the launcher's GraphQL AP
     return result.data;
   }
 
-  const firstQuery = await round();
+  const { query: firstQuery, webhookId: firstId } = await round();
   const first = await execute(firstQuery);
-  const secondQuery = await round();
+  const { query: secondQuery, webhookId: secondId } = await round();
+  assert.notEqual(firstId, secondId);
   const second = await execute(secondQuery);
   assert.notEqual(first.capture.paymentRef, second.capture.paymentRef);
   assert.notEqual(
