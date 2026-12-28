@@ -32,6 +32,8 @@ In the five bursts, each batch contained 200 unique webhooks and 400 duplicates.
 Refund before capture: PENDING with 250 awaiting capture.
 ```
 
+The local receiver initially rejects a capture with HTTP 422. The demo fixes the receiver and calls `retryDelivery` through GraphQL. Compare the `webhook-id` printed for `DEAD` and `SUCCEEDED` (HTTP 204). It stays the same across attempts.
+
 Open the printed [GraphiQL link](http://127.0.0.1:3000/graphql) and paste the query shown below the results. Set the `Authorization` header to `Bearer` followed by a space and the token from the file named by the launcher. Run the query to compare the captured and partially refunded payments.
 
 ## Stop locally
