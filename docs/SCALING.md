@@ -20,4 +20,4 @@ The worker checks capacity before acquiring a lease. It skips saturated endpoint
 
 ### Backlog at a saturated endpoint
 
-The external worker and demo report describes a MongoDB trial with an experimental slot wake-up. Two hundred deliveries to a fast endpoint took twenty-three seconds when one hundred thousand pending deliveries for a saturated endpoint were ahead of them. The worker excludes saturated endpoints but still scans in due-time order. An index starting with status and endpoint would need a comparison of both expired-lease recovery and pending-job selection, including queue order and latency, before adoption.
+The [external worker trial decision](DECISIONS.md#external-worker-trial) records the operator’s observation and its limits. The worker excludes saturated endpoints but still scans in due-time order. An index starting with status and endpoint would need a comparison of both expired-lease recovery and pending-job selection, including queue order and latency, before adoption.

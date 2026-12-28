@@ -103,3 +103,9 @@ With the default retry budget the same alert can take longer.
 ## Local telemetry
 
 The separate Jaeger configuration is in `docker-compose.lgtm.yml` (the existing filename is retained for compatibility). OTLP HTTP and the query interface bind only to host loopback. The chaos project keeps its internal network. This file does not connect containers on that network to Jaeger. Application integration and end-to-end measurement require separate validation. The chaos Mongo service declares one CPU, 1 GiB of memory and a limit of 256 processes. See [external verification](EXTERNAL-VERIFICATION.md).
+
+## External worker trial
+
+R7. We retain one operator-reported observation as an explicit exception for historical context. In the external worker and demo trial on 28 December, the operator reported 23 s for 200 deliveries to a fast endpoint behind 100,000 pending deliveries for a saturated endpoint, using an experimental slot wake-up. This observation has not been reproduced on the integrated commit. It provides neither a validated benchmark nor evidence of capacity. The [scaling evidence protocol](EXTERNAL-VERIFICATION.md#performance) still applies to all benchmark and capacity figures.
+
+R8. A delivery completion wakes the worker so it can look for newly eligible work. Even a completion for an endpoint below its limit can trigger one extra queue claim attempt when the queue is empty. The idle polling delay still applies when there is no further completion.
