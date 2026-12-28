@@ -2,7 +2,7 @@
 
 | Scenario | Evidence | First bottleneck |
 | --- | --- | --- |
-| Baseline | The isolated benchmark is pending. | Unmeasured. |
+| Baseline | [Five local bursts](evidence/README.md) with [600](../bench/results/summary-52d4a7f7175c.json#workload.concurrency) concurrent requests each. Minimum rates were [339.7911153939265](../bench/results/summary-52d4a7f7175c.json#ingress.lowestRequestsPerSecond) requests/s and [322.8703410955969](../bench/results/summary-52d4a7f7175c.json#deliveries.lowestDeliveriesPerSecond) deliveries/s. Worst request and claim latencies at the ninety-fifth percentile were [1630.5991900000001](../bench/results/summary-52d4a7f7175c.json#ingress.worstLatencyP95Ms) ms and [10.304626999999982](../bench/results/summary-52d4a7f7175c.json#deliveries.worstClaimP95Ms) ms respectively. | Throughput flattened as concurrency increased and requests queued. The limiting component was not isolated. |
 | Tenfold workload | Unmeasured. | Unmeasured. |
 | Hundredfold workload | Unmeasured. | Unmeasured. |
 

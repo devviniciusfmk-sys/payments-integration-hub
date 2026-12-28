@@ -16,6 +16,10 @@ npm run chaos
 - Use synthetic event IDs `evt_<run ID>0000` through `evt_<run ID>0999` (a fixed four-digit index). Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.
 - The current emitter produces four distinct capture IDs for each of 250 payment IDs, each capture worth 400 USD minor units. The Stripe adapter retains each capture ID and the projector sums the four distinct captures: 1,600 per payment and 400,000 across the run. The offline test in `tests/chaos-report.test.ts` derives these amounts from the emitted bodies through the real adapter and projector. This expectation applies to this emitter, not to earlier exercise runs.
 
+## Recovery result
+
+On commit `52d4a7f7175c`, `npm run chaos` interrupted the worker and then MongoDB. All 1,000 events reached their destination. The receiver recorded one extra receipt. The 250 projected payments totaled 400,000 USD minor units. See the [summary](../../docs/evidence/chaos/summary.json) and [outage observations](../../docs/evidence/chaos/observations.json).
+
 ## Validate the evidence
 
 The launcher prints the directory holding `report.json`, `observations.json`, `summary.json` and `SHA256SUMS` after it verifies the collected evidence. The report holds persisted events, deliveries, lease tokens, attempt times and receipts for signature-verified deliveries retrieved over loopback inside the fake receiver. The observations include the full checkout SHA, run ID, attempt budget and the outage and recovery times for both original targets. The summary includes counts, repeated receipts, projected payments and captured minor units. A missing receipt, failed collection, unverified recovery or wrong total returns a nonzero exit code.
@@ -28,4 +32,4 @@ node scripts/chaos/report.ts REPORT_PATH OBSERVATIONS_PATH FULL_SHA RUN_ID ENDPO
 
 The verifier requires every expected event and endpoint pair to have one successful stored delivery and a matching receipt. A receiver can see a repeat in a failure window. The verifier accounts for extra receipts only when their timing and an otherwise unrecorded lease explain them. Keep the underlying captures and hash both JSON files with SHA-256. Successful validation applies to that exercise and its supplied observations.
 
-A full recovery run for the final candidate is pending. Add links to the real report, observations and checksum manifest once the evidence is available and checked.
+A run validates only the supplied observations and captured evidence. Keep its report, observations and checksum manifest together with the measured commit.

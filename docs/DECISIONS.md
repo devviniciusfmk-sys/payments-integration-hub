@@ -8,7 +8,7 @@ MongoDB is the store for the event and its later deliveries because they need on
 
 Unknown gateway codes are stored once as `provider.unsupported` with `data` null. They are not delivered, even when a signature is valid.
 
-The chaos profile uses a dedicated `rs0` replica set with separate data and configuration volumes on an internal network. The local developer overlay publishes only MongoDB to host loopback. The [startup guide](../README.md#start-locally) uses that overlay.
+The chaos profile uses a dedicated `rs0` replica set with separate data and configuration volumes on an internal network. The local developer overlay publishes no MongoDB port; the host application connects through a private Unix socket. The [startup guide](../README.md#start-locally) uses that overlay.
 
 ## Operating deliveries
 

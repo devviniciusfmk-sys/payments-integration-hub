@@ -2,7 +2,38 @@
 
 Payment gateways can retry a webhook or send events out of order. A duplicate must not create a second delivery, and late events still need to converge on the same payment state. The hub verifies and normalizes Stripe, Adyen and PayPal notifications. It records an event and queues its deliveries in one MongoDB transaction.
 
-This is a local demo with synthetic payments. My production work with PayPal, Adyen and Stripe was in Python. I used Node.js, GraphQL and MongoDB here to explore the same integration problem in a different stack.
+![GraphiQL showing a query and the local payment data it returned](docs/images/graphiql-demo.png)
+
+## Start locally
+
+Use Linux, Node.js 24 and Docker Compose. [Check the prerequisites](docs/LOCAL-SETUP.md) and download the pinned MongoDB image first.
+
+```bash
+npm ci
+bash scripts/start-local.sh
+npm run demo  # in a second terminal, once the launcher is ready
+```
+
+| Local measurement | Result |
+| --- | ---: |
+| Lowest ingress rate across five bursts | 340 requests/s |
+| Highest request latency at the 95th percentile | 1,631 ms |
+| Lowest delivery rate | 323 deliveries/s |
+| Recovery after worker and database interruptions | 1,000/1,000 deliveries, one repeated receipt |
+
+[Measurements and raw data](docs/evidence/README.md) come from commit `52d4a7f7175c`. Each burst sent 600 concurrent requests, including 400 duplicates. Ingress and delivery were timed separately. All payments and receivers were synthetic.
+
+## Run the demo
+
+Open the GraphiQL link printed by `npm run demo` (default [localhost](http://127.0.0.1:3000/graphql)). Paste the printed query and set the Authorization header to Bearer followed by the token from the file named by the launcher. Run the query to inspect a refund that arrived before its capture.
+
+## Stop locally
+
+Press Ctrl+C in the launcher terminal and wait for cleanup. See [local setup](docs/LOCAL-SETUP.md) for recovery.
+
+## How it works
+
+I built it to go deep on Node.js, GraphQL and MongoDB.
 
 ```mermaid
 flowchart LR
@@ -17,30 +48,13 @@ flowchart LR
     Reconcile --> Discrepancies["Discrepancy records"]
 ```
 
-## Start locally
-
-Use a fresh checkout on Linux with Bash, Node.js 24, npm and Docker Compose 2.24.4 or later. Use a local Docker Unix socket and have the pinned MongoDB image available. Run with a non-root Linux UID and GID. Use rootful Docker without user-namespace remapping so the MongoDB process maps to the same host user and group. The API listens on `127.0.0.1:3000`. Install dependencies with `npm ci`, then start MongoDB, the API and the delivery worker.
-
-```bash
-bash scripts/start-local.sh
-```
-
-Once the API reports it is ready, open GraphiQL at `http://127.0.0.1:3000/graphql`. In the Headers pane, set `Authorization` to `Bearer ` followed by the token from the file path printed at startup. Try `{ events(first: 5) { edges { node { id } } } }`. The API database starts empty and lives in memory for the duration of the run.
-
-The launcher applies the local Compose overlay only to start MongoDB. MongoDB binds TCP to the container's own loopback for its replica set. The host application reaches it through a Unix socket in a fresh, short directory under `/tmp`. Both the directory and socket require mode `0700`. Processes with the same host UID and privileged administrators can access it. Use synthetic data and a trusted local environment. Jaeger and the chaos exercise have separate setup.
-
-## Run the demo
-
-Keep the launcher running and copy the full `Demo command` it prints into a second terminal in the same checkout, using the same host user. The command sets `H_TEST_MONGO_SOCKET` to this run's socket and invokes `npm run test:handoff:mongo`.
-
-The demo uses a temporary database. It sends a signed synthetic Stripe event twice to its own loopback API. The first request queues an original for each of two endpoints. The duplicate adds none. The demo starts its own local HTTP receiver and runs the worker’s delivery code against it. The receiver verifies both signatures. The test checks the stored attempts and removes its temporary database.
-
-## Stop locally
-
-Press Ctrl+C in the launcher terminal after the demo. The launcher stops the API and worker, then removes the containers, networks and disposable volumes it can verify belong to this run. It also removes the run's credentials and its verified private socket. Demo data disappears when MongoDB stops. Incomplete ownership checks leave those Docker resources in place and report an error with the project name. After SIGKILL, host failure or loss of the Docker daemon, inspect that project on the original daemon before any cleanup.
-
 ## Explore the hub
 
+Run `npm run chaos` in a disposable environment to reproduce the recovery exercise. The [recovery report](docs/evidence/chaos/summary.json) counts receipts separately from deliveries. See a [retry trace in Jaeger](docs/images/jaeger-retry.png).
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Runbook](docs/RUNBOOK.md)
+- [Threat model](docs/THREAT-MODEL.md)
 - [Delivery operations, retries and subscriptions](docs/DECISIONS.md)
 - [PayPal fixture setup](docs/PAYPAL-LOCAL.md)
 - [Chaos recovery and report validation](scripts/chaos/README.md)
