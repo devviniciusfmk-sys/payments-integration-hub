@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { runInNewContext } from "node:vm";
 import { getIntrospectionQuery, parse } from "graphql";
 import { MongoClient } from "mongodb";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { type Config, readGraphqlCursorKey } from "../src/config.ts";
 import { queryCost } from "../src/graphql/limits/cost.ts";
 import { fragmentsOf, parseDocument } from "../src/graphql/limits/document.ts";
+import { schema } from "../src/graphql/schema.ts";
 import { graphqlApp } from "./helpers/graphql.ts";
 
 const client = new MongoClient("mongodb://127.0.0.1:1", {
@@ -27,7 +29,7 @@ afterEach(async () => {
   await client.close();
 });
 
-test("auth runs before body parsing and a GET operation always requires auth", async () => {
+test("API authentication runs before body parsing and protects GET with a query", async () => {
   const { app, post } = server({
     nodeEnv: "development",
     graphqlIntrospection: true,
@@ -40,20 +42,20 @@ test("auth runs before body parsing and a GET operation always requires auth", a
       payload: "{ ",
     }),
   ).resolves.toMatchObject({ statusCode: 401 });
-  await expect(
-    app.inject({
-      method: "GET",
+  for (const accept of [
+    "application/json",
+    "application/graphql-response+json",
+    "*/*",
+    "text/html;q=0, application/json",
+  ]) {
+    const response = await app.inject({
       url: "/graphql?query=%7B__typename%7D",
-      headers: { accept: "text/html" },
-    }),
-  ).resolves.toMatchObject({ statusCode: 401 });
-  await expect(
-    app.inject({
-      method: "GET",
-      url: "/graphql",
-      headers: { accept: "application/json" },
-    }),
-  ).resolves.toMatchObject({ statusCode: 401 });
+      headers: { accept },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.headers["www-authenticate"]).toBe("Bearer");
+    expect(response.json()).toEqual({ error: "unauthorized" });
+  }
   expect((await post("{ __typename }")).json()).toEqual({
     data: { __typename: "Query" },
   });
@@ -64,21 +66,75 @@ test.each([
   ["development", false, 401],
   ["test", true, 401],
   ["production", false, 401],
+  ["production", true, 401],
 ] as const)(
   "GraphiQL on %s with flag %s returns %d",
   async (nodeEnv, graphqlIntrospection, statusCode) => {
     const { app } = server({ nodeEnv, graphqlIntrospection });
-    const response = await app.inject({
-      url: "/graphql",
-      headers: { accept: "text/html" },
-    });
-    expect(response.statusCode).toBe(statusCode);
-    if (statusCode === 200) {
-      expect(response.headers["content-type"]).toContain("text/html");
-      expect(response.body).toContain("GraphiQL");
+    for (const url of ["/graphql", "/graphql?query=%7B__typename%7D"]) {
+      const response = await app.inject({
+        url,
+        headers: { accept: "text/html" },
+      });
+      expect(response.statusCode).toBe(statusCode);
+      if (statusCode === 200) {
+        expect(response.headers["content-type"]).toContain("text/html");
+        expect(response.body).toContain("GraphiQL");
+      } else {
+        expect(response.json()).toEqual({ error: "unauthorized" });
+      }
     }
   },
 );
+
+test("a linked query reaches the editor verbatim without executing the operation", async () => {
+  const { app, viewer } = server({
+    nodeEnv: "development",
+    graphqlIntrospection: true,
+  });
+  const event = schema.getQueryType()?.getFields().event;
+  if (!event) throw new Error("Missing event field");
+  using resolve = vi.spyOn(event, "resolve");
+  const query =
+    'query Demo { event(id: "bad") { id } }\n# </script> & "$&" café';
+  const search = `?${new URLSearchParams({ query })}`;
+  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+  for (const authenticated of [false, true]) {
+    const headers = new Headers({ accept: "text/html" });
+    if (authenticated) headers.set("authorization", `Bearer ${viewer}`);
+    const page = await fetch(`${origin}/graphql${search}`, { headers });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    const html = await page.text();
+    expect(html).not.toContain("query Demo");
+    // Run the shipped page's initializer with a recording editor and no network.
+    const init = [...html.matchAll(/<script>([^<]*)<\/script>/g)]
+      .map((match) => match[1])
+      .find((source) => source.includes("renderYogaGraphiQL"));
+    expect(init).toBeDefined();
+    const render = vi.fn();
+    await runInNewContext(init ?? "", {
+      prepareWorkers: () => Promise.resolve(),
+      YogaGraphiQL: { renderYogaGraphiQL: render },
+      root: "editor",
+      location: { search },
+      URLSearchParams,
+    });
+    expect(render).toHaveBeenCalledExactlyOnceWith(
+      "editor",
+      expect.objectContaining({
+        defaultQuery: query,
+        defaultTabs: [{ query }],
+      }),
+    );
+  }
+  expect(resolve).not.toHaveBeenCalled();
+  const execution = await fetch(`${origin}/graphql${search}`, {
+    headers: { accept: "application/json", authorization: `Bearer ${viewer}` },
+  });
+  expect(await execution.json()).toEqual({ data: { event: null } });
+  expect(resolve).toHaveBeenCalledTimes(1);
+});
 
 test("introspection is off by default and exempt from normal depth only when allowed", async () => {
   const introspection = getIntrospectionQuery();

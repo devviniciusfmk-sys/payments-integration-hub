@@ -7,7 +7,7 @@ import {
   getVariableValues,
   NoSchemaIntrospectionCustomRule,
 } from "graphql";
-import { createYoga, type Plugin } from "graphql-yoga";
+import { createYoga, type Plugin, renderGraphiQL } from "graphql-yoga";
 import type { Db } from "mongodb";
 import { type Config, readGraphqlCursorKey } from "../config.ts";
 import { queryCost } from "./limits/cost.ts";
@@ -104,6 +104,29 @@ function queryLimits(config: Config): Plugin {
   };
 }
 
+// The linked page reads its query as browser data. Its HTML is identical for
+// every query, and opening a link never sends the operation to the API.
+const editorDefaults = { defaultQuery: "__HUB_LINKED_QUERY__" };
+const linkedEditor = renderGraphiQL(editorDefaults).replace(
+  JSON.stringify(editorDefaults),
+  `(query => ({
+    endpoint: "/graphql",
+    defaultQuery: query,
+    defaultTabs: [{ query }],
+    storage: null
+  }))(new URLSearchParams(location.search).get("query"))`,
+);
+const blankEditor = renderGraphiQL({});
+
+function acceptsHtml(accept = "") {
+  return accept.split(",").some((range) => {
+    const [type, ...parameters] = range.toLowerCase().split(";");
+    if (type.trim() !== "text/html") return false;
+    const quality = parameters.find((value) => /^\s*q\s*=/.test(value));
+    return quality === undefined || Number(quality.split("=")[1].trim()) > 0;
+  });
+}
+
 export function registerGraphql(
   app: FastifyInstance,
   db: Db,
@@ -114,7 +137,8 @@ export function registerGraphql(
     config.nodeEnv === "development" && config.graphqlIntrospection;
   const yoga = createYoga<Session, ReadContext>({
     schema,
-    graphiql: (request) => graphiql && !new URL(request.url).search,
+    // Fastify serves the editor before authentication and body parsing.
+    graphiql: false,
     landingPage: false,
     batching: false,
     multipart: false,
@@ -155,21 +179,27 @@ export function registerGraphql(
     url: "/graphql",
     method: ["GET", "POST"],
     async onRequest(request, reply) {
+      if (
+        graphiql &&
+        request.method === "GET" &&
+        acceptsHtml(request.headers.accept)
+      ) {
+        const { search, searchParams } = new URL(
+          request.url,
+          "http://localhost",
+        );
+        if (!search || searchParams.has("query")) {
+          return reply
+            .type("text/html; charset=utf-8")
+            .header("vary", "Accept")
+            .send(search ? linkedEditor : blankEditor);
+        }
+      }
       const identity = authenticate(
         request.headers.authorization,
         config.authTokens,
       );
-      const page =
-        graphiql &&
-        request.method === "GET" &&
-        !request.url.includes("?") &&
-        request.headers.accept
-          ?.split(",")
-          .some(
-            (value) => value.split(";")[0].trim().toLowerCase() === "text/html",
-          );
-
-      if (!identity && !page) {
+      if (!identity) {
         return reply
           .code(401)
           .header("www-authenticate", "Bearer")
