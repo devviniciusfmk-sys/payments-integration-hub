@@ -113,7 +113,7 @@ export function verifyReport(
   unique(endpoints, "endpoint");
   const events = Array.from(
     { length: 1000 },
-    (_, i) => `evt_chaos_${runId}_${i}`,
+    (_, i) => `evt_${runId}${String(i).padStart(4, "0")}`,
   );
   same(new Set(events), unique(r.events, "event"), "events");
   const pairs = events.flatMap((event) =>

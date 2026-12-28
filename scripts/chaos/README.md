@@ -15,7 +15,7 @@ bash scripts/chaos/run.sh EXERCISE_COMMAND [ARG ...]
 - Cleanup checks the pre-start inventory, creation time and all ownership labels. Resources with incomplete proof are left in place and the command reports an error. It cannot complete after SIGKILL, a host outage or a Docker daemon that stops responding. Use the reported project and original daemon when investigating incomplete cleanup.
 - Use the project's own MongoDB replica set, data and config volumes, worker, API and fake receiver. Use disposable credentials. Keep the target inventory and resource limits with the evidence.
 - Before any interruption, independently verify that the targets belong to the run. The [MongoDB preflight](check-mongo.ts) checks container identity, network, mounts and volume consumers. A mismatch stops the exercise. Preserve the volume identities across recovery.
-- Use synthetic event IDs `evt_chaos_<run ID>_0` through `evt_chaos_<run ID>_999`. Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.
+- Use synthetic event IDs `evt_<run ID>0000` through `evt_<run ID>0999` (a fixed four-digit index). Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.
 
 ## Validate the evidence
 

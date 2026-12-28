@@ -21,7 +21,7 @@ function observations() {
 function fixture() {
   const events = Array.from(
     { length: 1000 },
-    (_, i) => `evt_chaos_${run}_${i}`,
+    (_, i) => `evt_${run}${String(i).padStart(4, "0")}`,
   );
   const deliveries = events.map((eventId) => ({
     eventId,
@@ -44,6 +44,16 @@ function fixture() {
   }));
   return { events, deliveries, receipts, attempts, sha, runId: run };
 }
+test("event IDs follow Stripe format and distinguish runs and indices", () => {
+  const ids = ["run123", "run1230"].flatMap((runId) =>
+    Array.from(
+      { length: 1000 },
+      (_, i) => `evt_${runId}${String(i).padStart(4, "0")}`,
+    ),
+  );
+  expect(new Set(ids).size).toBe(2000);
+  expect(ids.every((id) => /^evt_[A-Za-z0-9]{8,}$/.test(id))).toBe(true);
+});
 test("counts repeated HTTP receipts separately", () => {
   const r = fixture();
   r.receipts.push({ ...r.receipts[0] });
