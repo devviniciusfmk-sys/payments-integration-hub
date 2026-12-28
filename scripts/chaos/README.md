@@ -16,6 +16,7 @@ bash scripts/chaos/run.sh EXERCISE_COMMAND [ARG ...]
 - Use the project's own MongoDB replica set, data and config volumes, worker, API and fake receiver. Use disposable credentials. Keep the target inventory and resource limits with the evidence.
 - Before any interruption, independently verify that the targets belong to the run. The [MongoDB preflight](check-mongo.ts) checks container identity, network, mounts and volume consumers. A mismatch stops the exercise. Preserve the volume identities across recovery.
 - Use synthetic event IDs `evt_<run ID>0000` through `evt_<run ID>0999` (a fixed four-digit index). Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.
+- The current emitter produces four distinct capture IDs for each of 250 payment IDs, each capture worth 400 USD minor units. The Stripe adapter retains each capture ID and the projector sums the four distinct captures: 1,600 per payment and 400,000 across the run. The offline test in `tests/chaos-report.test.ts` derives these amounts from the emitted bodies through the real adapter and projector. This expectation applies to this emitter, not to earlier exercise runs.
 
 ## Validate the evidence
 

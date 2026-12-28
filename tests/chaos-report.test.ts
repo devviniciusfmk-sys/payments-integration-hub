@@ -1,7 +1,13 @@
 import { type Db, Long } from "mongodb";
 import { expect, test } from "vitest";
 import { verifyCollectedEvidence } from "../scripts/chaos/collect-totals.ts";
+import { emitEvents } from "../scripts/chaos/emitter.ts";
 import { verifyReport } from "../scripts/chaos/report.ts";
+import {
+  type ProjectableEvent,
+  projectPayment,
+} from "../src/domain/project.ts";
+import { stripe } from "../src/providers/stripe/index.ts";
 
 const sha = "a".repeat(40);
 const run = "run123";
@@ -63,11 +69,36 @@ test("complete evidence rejects bad collected totals despite valid deliveries", 
     MONGODB_URI: "mongodb://mongo:27017/?replicaSet=rs0",
     MONGODB_DB: "hub_chaos",
   };
-  const rows = Array.from({ length: 250 }, (_, i) => ({
-    paymentRef: `pi_${runId}${String(i).padStart(4, "0")}`,
-    currency: "USD",
-    capturedMinor: Long.fromNumber(1600),
-  }));
+  const groups = new Map<string, ProjectableEvent[]>();
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  await emitEvents({
+    runId,
+    secret: "x".repeat(32),
+    now: () => now,
+    sleep: async () => {},
+    request: async (_url, init) => {
+      const event = stripe.normalize({
+        provider: "stripe",
+        body: Buffer.from(String(init?.body)),
+        receivedAt: new Date(now),
+      })[0];
+      const group = groups.get(event.paymentRef) ?? [];
+      group.push({ ...event, tenantId: "demo-tenant" });
+      groups.set(event.paymentRef, group);
+      return new Response(null, { status: 200 });
+    },
+  });
+  expect(groups.size).toBe(250);
+  const rows = [...groups.values()].map((events) => {
+    expect(events).toHaveLength(4);
+    expect(new Set(events.map((event) => event.data?.captureRef)).size).toBe(4);
+    const projection = projectPayment(events);
+    return {
+      paymentRef: projection.paymentRef,
+      currency: projection.currency,
+      capturedMinor: Long.fromString(projection.capturedMinor.toString()),
+    };
+  });
   const db = {
     databaseName: "hub_chaos",
     collection: () => ({
@@ -81,6 +112,14 @@ test("complete evidence rejects bad collected totals despite valid deliveries", 
     payments: 250,
     capturedMinor: "400000",
   });
+  const receipt = report.receipts.pop();
+  await expect(verify()).rejects.toThrow();
+  if (!receipt) throw new Error("missing fixture receipt");
+  report.receipts.push(receipt);
+  const mongo = evidence.mongoUnavailable;
+  evidence.mongoUnavailable = { ...mongo, healthyAt: mongo.unavailableAt };
+  await expect(verify()).rejects.toThrow();
+  evidence.mongoUnavailable = mongo;
   const first = rows[0];
   rows[0] = rows[1];
   await expect(verify()).rejects.toThrow();
