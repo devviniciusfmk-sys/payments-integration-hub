@@ -14,6 +14,8 @@ bash scripts/start-local.sh
 npm run demo  # in a second terminal, once the launcher is ready
 ```
 
+## Results
+
 | Concurrent requests | Requests/s | Request latency p95 |
 | --- | ---: | ---: |
 | 600 (worst result for each metric over five runs) | 340 | 1,631 ms |
@@ -52,6 +54,23 @@ flowchart LR
     Mongo --> Reconcile
     Reconcile --> Discrepancies["Discrepancy records"]
 ```
+
+## What to look at
+
+- [Webhook idempotency](migrations/0001-collections.ts#L441). The unique event key includes the tenant and connection, so separate accounts can reuse an external ID.
+- [Queue leases](src/worker/queue.ts#L35). Each claim increments a token. A worker that lost the lease cannot overwrite a newer result.
+- [Per-destination limits](src/worker/main.ts#L86). The worker excludes busy endpoints before claiming more work.
+- [DataLoader batching](src/graphql/read-store.ts#L130). The [N+1 regression test](tests/graphql-mongo.test.ts#L501) counts database reads for twenty event trees.
+- [Resumable subscriptions](src/graphql/updates.ts). A saved checkpoint lets a GraphQL subscription over server-sent events resume [after a restart](tests/graphql-operations-mongo.test.ts#L359).
+- [Signing secrets](src/worker/secrets.ts#L47). AES-256-GCM binds each encrypted secret to its tenant, endpoint and secret ID.
+
+## Tests
+
+```bash
+npm run ci:local
+```
+
+This runs Biome, TypeScript, Vitest and the documentation and GraphQL checks. Docker Compose is required to render the local configuration. The [GitHub workflow](.github/workflows/ci.yml) also starts a disposable MongoDB replica set. It checks GraphQL operations, concurrent payments, delivery retries, reconciliation and the handoff from a signed webhook to the worker. It exercises Stripe, Adyen and PayPal with local fixtures.
 
 ## Tracing a retry
 
