@@ -24,14 +24,34 @@ const MAX_BODY_BYTES = 262144;
 export function createReceiver(
   secret: string,
   outcomes: readonly Outcome[] = [{ status: 200 }],
+  options: { exportReceipts?: boolean } = {},
 ) {
   if (!secret) throw new Error("receiver secret required");
   const script = validateScript(outcomes);
   const verifier = new Webhook(secret);
   const received: Receipt[] = [];
+  let receiptOverflow = false;
   const counts = new Map<string, number>();
   const arrivals = createArrivalCounter();
   const server = createServer((request, response) => {
+    if (
+      options.exportReceipts &&
+      request.method === "GET" &&
+      request.url === "/internal/receipts" &&
+      request.socket.remoteAddress === "127.0.0.1"
+    ) {
+      if (receiptOverflow) {
+        response.writeHead(507).end();
+        return;
+      }
+      response
+        .writeHead(200, {
+          "cache-control": "no-store",
+          "content-type": "application/json",
+        })
+        .end(JSON.stringify(received));
+      return;
+    }
     if (
       request.method === "GET" &&
       request.url === "/internal/arrival-count" &&
@@ -87,6 +107,7 @@ export function createReceiver(
           bodySha256,
           status,
         });
+      else receiptOverflow = true;
     }
     request.on("data", (chunk: Buffer) => {
       bytes += chunk.length;

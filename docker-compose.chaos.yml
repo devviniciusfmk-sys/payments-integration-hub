@@ -136,6 +136,10 @@ services:
       ALLOW_PRIVATE_DESTINATIONS: "true"
       FAKE_RECEIVER_SECRET:
       FAKE_RECEIVER_SCRIPT:
+      CHAOS_ENABLED: "1"
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-}
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      CHAOS_RECEIPT_EXPORT: "1"
     cpus: 0.5
     mem_limit: 256m
     pids_limit: 128
