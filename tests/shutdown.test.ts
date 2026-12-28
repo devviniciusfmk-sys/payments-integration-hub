@@ -143,3 +143,22 @@ test.each(["api-listen-failed", "close-failed"])(
     );
   },
 );
+
+test.each(["slot-during", "slot-after"])(
+  "%s retries the saturated endpoint before the idle timer expires",
+  async (scenario) => {
+    const { code, output } = await run("src/worker/main.ts", scenario);
+    expect(code, output).toBe(0);
+    expect(output.match(/^claim-.*$/gm)).toEqual([
+      "claim-1:",
+      "claim-2:busy",
+      "claim-3:",
+    ]);
+    expect(output).not.toContain("poll-expired");
+  },
+);
+test("empty worker backs off between claims", async () => {
+  const { code, output } = await run("src/worker/main.ts", "slot-idle");
+  expect(code, output).toBe(0);
+  expect(output).toContain("claim-1:\npoll-expired\nclaim-2:");
+});

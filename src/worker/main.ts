@@ -23,10 +23,12 @@ const shutdown = measurementShutdown(cfg.telemetryEnabled, () =>
 let closeMetrics: (() => Promise<void>) | undefined;
 let ready = false;
 let stopping = false;
+let wake: (() => void) | undefined;
 for (const signal of ["SIGTERM", "SIGINT"])
   process.on(signal, () => {
     if (stopping) return;
     stopping = true;
+    wake?.();
     shutdown.start(ready);
   });
 async function run() {
@@ -52,7 +54,6 @@ async function run() {
   ready = !stopping;
   const active = new Set<Promise<void>>();
   const byEndpoint = new Map<string, number>();
-  let wake: (() => void) | undefined;
   function start(job: Job) {
     byEndpoint.set(job.endpointId, (byEndpoint.get(job.endpointId) ?? 0) + 1);
     const task = processClaim(db, job, cfg, runtime?.telemetry)
@@ -88,11 +89,28 @@ async function run() {
       try {
         const started = performance.now();
         // One admission at a time: a successful lease always has a free slot.
+        const activeBeforeClaim = active.size;
         const job = await claim(db, worker, cfg.leaseMs, saturated);
         if (job) {
           observeClaim?.(performance.now() - started);
           start(job);
-        } else if (!stopping) await sleep(250);
+        } else if (!stopping && active.size === activeBeforeClaim) {
+          // Only this loop admits jobs. A smaller set means a slot already
+          // opened during the claim, so the filter must be rebuilt immediately.
+          const timer = new AbortController();
+          const slot = new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          try {
+            await Promise.race([
+              slot,
+              sleep(250, undefined, { signal: timer.signal }),
+            ]);
+          } finally {
+            wake = undefined;
+            timer.abort();
+          }
+        }
       } catch {
         console.error("Worker iteration failed");
         if (!stopping) await sleep(1000);

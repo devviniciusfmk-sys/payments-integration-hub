@@ -21,6 +21,8 @@ const { connection } = fixtureDocuments(
 );
 const scenario = process.env.SHUTDOWN_CASE;
 process.env.STRIPE_FIXTURE_SECRET = secret;
+const slotCase = scenario?.startsWith("slot-");
+let claims = 0;
 const release = Promise.withResolvers<void>();
 
 const source = createStageSource((span) => console.log(span.name));
@@ -59,7 +61,7 @@ const db = {
 } as unknown as Db;
 export function loadConfig() {
   return {
-    workerConcurrency: 1,
+    workerConcurrency: slotCase ? 2 : 1,
     workerEndpointConcurrency: 1,
     telemetryEnabled: true,
     logLevel: "silent",
@@ -95,10 +97,43 @@ export function workerMigrationsReady() {
 export function createMongoPaymentProjector() {
   return undefined;
 }
-export async function claim() {
+// The fixture clock advances only after delivery completion microtasks settle.
+export async function setTimeout(
+  ms: number,
+  value?: undefined,
+  options?: { signal?: AbortSignal },
+) {
+  if (ms !== 250) throw new Error("unexpected poll interval");
+  if (scenario === "slot-after") release.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  if (options?.signal?.aborted) return;
+  console.log("poll-expired");
+  return value;
+}
+export async function claim(
+  _db: Db,
+  _worker: string,
+  _leaseMs: number,
+  saturated: string[],
+) {
+  if (slotCase) {
+    claims++;
+    console.log("claim-" + claims + ":" + saturated.join(","));
+    if (claims === 1 && scenario !== "slot-idle") return { endpointId: "busy" };
+    if (claims === 2 && scenario === "slot-during") {
+      release.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    if (claims === (scenario === "slot-idle" ? 2 : 3)) process.emit("SIGTERM");
+    return null;
+  }
   return { endpointId: "shutdown-fixture" };
 }
 export async function processClaim() {
+  if (slotCase) {
+    await release.promise;
+    return "delivered";
+  }
   console.log("delivery-start");
   console.log("draining");
   const interrupted = new Promise<void>((resolve) =>
@@ -195,6 +230,7 @@ const replacements = new Set([
   "../telemetry-runtime.ts",
   "../metrics.ts",
 ]);
+if (slotCase) replacements.add("node:timers/promises");
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith("/main.ts") && replacements.has(specifier))

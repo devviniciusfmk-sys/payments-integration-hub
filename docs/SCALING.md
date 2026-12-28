@@ -17,3 +17,7 @@ The proposed key for `deliveries` is `{tenantId, _id}` in ascending order. Tenan
 Each worker process admits up to `WORKER_CONCURRENCY` deliveries. Within that total, `WORKER_ENDPOINT_CONCURRENCY` limits each endpoint. The [configuration parser](../src/config.ts) defines the defaults and accepted ranges. Set the endpoint limit to a positive integer at most equal to the global limit. A lower endpoint limit leaves capacity for other destinations. Separate worker processes each have their own limits.
 
 The worker checks capacity before acquiring a lease. It skips saturated endpoints when reclaiming expired leases or claiming pending work. Concurrent HTTP deliveries can finish in a different order from their queue timestamps. SIGTERM closes admission and drains previously admitted work, including a claim already submitted to MongoDB. Remaining pending work can be picked up on restart.
+
+### Backlog at a saturated endpoint
+
+The external worker and demo report describes a MongoDB trial with an experimental slot wake-up. Two hundred deliveries to a fast endpoint took twenty-three seconds when one hundred thousand pending deliveries for a saturated endpoint were ahead of them. The worker excludes saturated endpoints but still scans in due-time order. An index starting with status and endpoint would need a comparison of both expired-lease recovery and pending-job selection, including queue order and latency, before adoption.
