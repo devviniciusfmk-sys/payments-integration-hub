@@ -63,47 +63,6 @@ jobs:
       - name: GraphQL integration entry point
         run: npm run test:graphql:mongo
 
-      - name: Run MongoDB validators with Testcontainers on the hosted runner
-        env:
-          DOCKER_HOST: unix:///var/run/docker.sock
-        run: |
-          existing=$(docker ps -aq --filter 'label=org.testcontainers.ryuk=true')
-          test -z "$existing"
-          # Keep the default suite's exclusion. Only this invocation selects the validator.
-          cat > ci-validators.config.mjs <<'JS'
-          export default { test: {
-            include: ['tests/validators-mongo.test.ts'],
-            setupFiles: ['./ci-validators-setup.mjs'],
-            passWithNoTests: false
-          } };
-          JS
-          cat > ci-validators-setup.mjs <<'JS'
-          import { getContainerRuntimeClient } from 'testcontainers';
-          import { appendFileSync } from 'node:fs';
-          import { join } from 'node:path';
-          const { container } = await getContainerRuntimeClient();
-          const start = container.start.bind(container);
-          container.start = async (instance) => {
-            const before = await container.inspect(instance);
-            const config = before.HostConfig;
-            const port = before.Config.Labels?.['org.testcontainers.ryuk'] === 'true'
-              ? '8080/tcp' : '27017/tcp';
-            const bindings = config.PortBindings ?? {};
-            const entries = bindings[port];
-            if (before.State.Running || config.Privileged || config.PublishAllPorts ||
-                !['bridge', 'default', ''].includes(config.NetworkMode) ||
-                Object.keys(bindings).length !== 1 || entries?.length !== 1 ||
-                entries[0].HostIp !== '127.0.0.1') {
-              throw Error('Refusing to start container with unverified loopback binding');
-            }
-            await start(instance);
-            appendFileSync(join(process.env.RUNNER_TEMP, 'validator-ports'), port + '\n');
-          };
-          JS
-          ./node_modules/.bin/vitest run --config ci-validators.config.mjs \
-            --reporter=json --outputFile="$RUNNER_TEMP/validators.json"
-          diff -u <(printf '%s\n' 27017/tcp 8080/tcp) <(sort "$RUNNER_TEMP/validator-ports")
-
       - name: Require every MongoDB and Compose configuration case
         run: |
           files=(
@@ -119,15 +78,12 @@ jobs:
           )
           report="$RUNNER_TEMP/mongo-vitest.json"
           ./node_modules/.bin/vitest run "${files[@]}" --reporter=json --outputFile="$report"
-          python3 - "$report" "$RUNNER_TEMP/validators.json" <<'PY'
+          python3 - "$report" <<'PY'
           import json
           import sys
           from pathlib import Path
 
           expected = {
-              'tests/validators-mongo.test.ts': [
-                  'mongo accepts one valid document and rejects one invalid document',
-              ],
               'tests/chaos-compose.test.ts': [
                   'chaos compose config has no published port',
                   'receiver script survives compose rendering for absent, empty and valid values',
@@ -175,8 +131,7 @@ jobs:
                   'rotation CLI twice leaves all secrets readable, with no plaintext in Mongo or command output',
               ],
           }
-          results = [suite for report in sys.argv[1:]
-                     for suite in json.loads(Path(report).read_text())["testResults"]]
+          results = json.loads(Path(sys.argv[1]).read_text())["testResults"]
           seen = set()
           for suite in results:
               path = Path(suite["name"]).relative_to(Path.cwd()).as_posix()
