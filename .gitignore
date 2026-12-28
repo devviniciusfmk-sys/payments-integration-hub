@@ -21,3 +21,6 @@ chaos-report.json
 
 # Local launcher session descriptor
 .hub-demo-session.json
+
+# Local benchmark output
+/bench/results/
