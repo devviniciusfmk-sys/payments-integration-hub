@@ -114,6 +114,15 @@ export async function workOnce(
   const job = await claim(db, worker, cfg.leaseMs);
   if (!job) return "idle";
   observeClaimMs?.(performance.now() - claimStartedAt);
+  return processClaim(db, job, cfg, telemetry);
+}
+
+export async function processClaim(
+  db: Db,
+  job: Job,
+  cfg: WorkerConfig,
+  telemetry?: Telemetry,
+) {
   const startedAt = new Date();
   const span = telemetry && (await startDeliverySpan(db, job, telemetry));
   try {

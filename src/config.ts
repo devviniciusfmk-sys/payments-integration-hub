@@ -28,6 +28,8 @@ export type Config = {
   logLevel: LogLevel;
   maxBodyBytes: number;
   deliveryTimeoutMs: number;
+  workerConcurrency: number;
+  workerEndpointConcurrency: number;
   leaseMs: number;
   maxAttempts: number;
   backoffBaseMs: number;
@@ -59,6 +61,8 @@ const shape = z
     LOG_LEVEL: z.string().optional(),
     MAX_BODY_BYTES: z.string().optional(),
     DELIVERY_TIMEOUT_MS: z.string().optional(),
+    WORKER_CONCURRENCY: z.string().optional(),
+    WORKER_ENDPOINT_CONCURRENCY: z.string().optional(),
     LEASE_MS: z.string().optional(),
     MAX_ATTEMPTS: z.string().optional(),
     BACKOFF_BASE_MS: z.string().optional(),
@@ -243,6 +247,20 @@ export function readConfig(env: NodeJS.ProcessEnv): ReadResult {
   if (deliveryTimeoutMs === "invalid") {
     messages.push("DELIVERY_TIMEOUT_MS out of range");
   }
+  const workerConcurrency = readInt(data.WORKER_CONCURRENCY, 16, 1, 256);
+  const capacity = workerConcurrency === "invalid" ? 16 : workerConcurrency;
+  const workerEndpointConcurrency = readInt(
+    data.WORKER_ENDPOINT_CONCURRENCY,
+    Math.min(4, capacity),
+    1,
+    capacity,
+  );
+  if (workerConcurrency === "invalid")
+    messages.push("WORKER_CONCURRENCY must be between 1 and 256");
+  if (workerEndpointConcurrency === "invalid")
+    messages.push(
+      "WORKER_ENDPOINT_CONCURRENCY must be between 1 and WORKER_CONCURRENCY",
+    );
   const leaseMs = readInt(data.LEASE_MS, 30000, 1, 300000);
   if (leaseMs === "invalid") {
     messages.push(
@@ -379,6 +397,8 @@ export function readConfig(env: NodeJS.ProcessEnv): ReadResult {
     !data.MONGODB_DB ||
     typeof maxBodyBytes !== "number" ||
     typeof deliveryTimeoutMs !== "number" ||
+    typeof workerConcurrency !== "number" ||
+    typeof workerEndpointConcurrency !== "number" ||
     typeof leaseMs !== "number" ||
     typeof maxAttempts !== "number" ||
     typeof backoffBaseMs !== "number" ||
@@ -406,6 +426,8 @@ export function readConfig(env: NodeJS.ProcessEnv): ReadResult {
       logLevel: logLevel as LogLevel,
       maxBodyBytes,
       deliveryTimeoutMs,
+      workerConcurrency,
+      workerEndpointConcurrency,
       leaseMs,
       maxAttempts,
       backoffBaseMs,

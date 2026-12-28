@@ -5,7 +5,8 @@ import { createMongoClient } from "../db/client.ts";
 import { workerMigrationsReady } from "../db/migrate.ts";
 import { listenWorkerMetrics } from "../metrics.ts";
 import { measurementShutdown } from "../shutdown.ts";
-import { workOnce } from "./process.ts";
+import { processClaim } from "./process.ts";
+import { claim, type Job } from "./queue.ts";
 
 const cfg = loadConfig();
 const client = createMongoClient(cfg.mongodbUri);
@@ -49,23 +50,56 @@ async function run() {
     : undefined;
   const worker = randomUUID();
   ready = !stopping;
-  while (!stopping) {
-    try {
-      const state = await workOnce(
-        db,
-        worker,
-        cfg,
-        observeClaim,
-        runtime?.telemetry,
-      );
-      if (state === "signing_unavailable")
-        console.error("Delivery deferred: signing key unavailable or invalid");
-      if (state === "idle") await sleep(250);
-      if (state === "lost_lease") console.warn("delivery lease expired");
-    } catch {
-      console.error("Worker iteration failed");
-      await sleep(1000);
+  const active = new Set<Promise<void>>();
+  const byEndpoint = new Map<string, number>();
+  let wake: (() => void) | undefined;
+  function start(job: Job) {
+    byEndpoint.set(job.endpointId, (byEndpoint.get(job.endpointId) ?? 0) + 1);
+    const task = processClaim(db, job, cfg, runtime?.telemetry)
+      .then((state) => {
+        if (state === "signing_unavailable")
+          console.error(
+            "Delivery deferred: signing key unavailable or invalid",
+          );
+        if (state === "lost_lease") console.warn("delivery lease expired");
+      })
+      .catch(() => console.error("Worker delivery failed"))
+      .finally(() => {
+        active.delete(task);
+        const remaining = (byEndpoint.get(job.endpointId) ?? 1) - 1;
+        if (remaining) byEndpoint.set(job.endpointId, remaining);
+        else byEndpoint.delete(job.endpointId);
+        wake?.();
+      });
+    active.add(task);
+  }
+  try {
+    while (!stopping) {
+      if (active.size >= cfg.workerConcurrency) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = undefined;
+        continue;
+      }
+      const saturated = [...byEndpoint]
+        .filter(([, count]) => count >= cfg.workerEndpointConcurrency)
+        .map(([id]) => id);
+      try {
+        const started = performance.now();
+        // One admission at a time: a successful lease always has a free slot.
+        const job = await claim(db, worker, cfg.leaseMs, saturated);
+        if (job) {
+          observeClaim?.(performance.now() - started);
+          start(job);
+        } else if (!stopping) await sleep(250);
+      } catch {
+        console.error("Worker iteration failed");
+        if (!stopping) await sleep(1000);
+      }
     }
+  } finally {
+    await Promise.all(active);
   }
   if (observeClaim) console.info({ claimCount, claimTotalMs });
 }

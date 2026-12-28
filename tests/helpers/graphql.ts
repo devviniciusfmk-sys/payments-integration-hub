@@ -21,6 +21,8 @@ export function graphqlApp(db: Db, override: Partial<Config> = {}) {
     logLevel: "silent",
     maxBodyBytes: 262144,
     deliveryTimeoutMs: 10000,
+    workerConcurrency: 16,
+    workerEndpointConcurrency: 4,
     leaseMs: 30000,
     maxAttempts: 8,
     backoffBaseMs: 1000,

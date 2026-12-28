@@ -28,7 +28,12 @@ export function dueFilter(
   };
 }
 
-export async function claim(db: Db, worker: string, leaseMs: number) {
+export async function claim(
+  db: Db,
+  worker: string,
+  leaseMs: number,
+  saturated: string[] = [],
+) {
   const jobs = db.collection<Job>("deliveries");
   // A literal server timestamp bounds the index scan even when $$NOW is not folded.
   const { localTime } = await db.command({ hello: 1 });
@@ -38,7 +43,10 @@ export async function claim(db: Db, worker: string, leaseMs: number) {
     ["PENDING", "nextAttemptAt"],
   ] as const) {
     const job = await jobs.findOneAndUpdate(
-      dueFilter(status, field, localTime),
+      {
+        ...dueFilter(status, field, localTime),
+        ...(saturated.length ? { endpointId: { $nin: saturated } } : {}),
+      },
       [
         {
           $set: {

@@ -110,6 +110,22 @@ test("a synthetic key of 32 bytes is accepted", () => {
   const result = readConfig(env);
   expect(result.ok && result.config.host).toBe("127.0.0.1");
   expect(result.ok && result.config.telemetryEnabled).toBe(false);
+  expect(result.ok && result.config.workerConcurrency).toBe(16);
+  expect(result.ok && result.config.workerEndpointConcurrency).toBe(4);
+  for (const invalid of ["0", "-1", "1.5", "257"]) {
+    expect(readConfig({ ...env, WORKER_CONCURRENCY: invalid }).ok).toBe(false);
+  }
+  for (const invalid of ["0", "-1", "3"]) {
+    expect(
+      readConfig({
+        ...env,
+        WORKER_CONCURRENCY: "2",
+        WORKER_ENDPOINT_CONCURRENCY: invalid,
+      }).ok,
+    ).toBe(false);
+  }
+  const small = readConfig({ ...env, WORKER_CONCURRENCY: "2" });
+  expect(small.ok && small.config.workerEndpointConcurrency).toBe(2);
   for (const flag of ["true", "false"]) {
     const cfg = readConfig({ ...env, HUB_TELEMETRY_ENABLED: flag });
     expect(cfg.ok && cfg.config.telemetryEnabled).toBe(flag === "true");

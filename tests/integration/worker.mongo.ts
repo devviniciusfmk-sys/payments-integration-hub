@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Long, ObjectId } from "mongodb";
 import { Webhook } from "standardwebhooks";
 import { collectionValidators, up } from "../../migrations/0001-collections.ts";
@@ -591,6 +596,184 @@ test("Mongo worker contract", async (t) => {
             );
           assert.equal(await workOnce(db, "w", config), "idle");
           assert.equal(requests, before + 1);
+        }
+      },
+    );
+    await t.test(
+      "a fast endpoint progresses under load and SIGTERM drains admitted leases before restart",
+      async (t) => {
+        const dir = await mkdtemp(join(tmpdir(), "hub-pool-"));
+        const auth = join(dir, "auth.json");
+        const live = [0, 0],
+          peak = [0, 0];
+        let peakTotal = 0;
+        const hits = new Set<string>();
+        let duplicates = 0;
+        const releaseFast = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const receivers = [0, 1].map((index) =>
+          createServer(async (req, res) => {
+            const message = String(req.headers["webhook-id"]);
+            if (hits.has(message)) duplicates++;
+            hits.add(message);
+            live[index]++;
+            peak[index] = Math.max(peak[index], live[index]);
+            peakTotal = Math.max(peakTotal, live[0] + live[1]);
+            if (index === 0) {
+              await sleep(400);
+              await release.promise;
+            } else await releaseFast.promise;
+            res.writeHead(204).end();
+            live[index]--;
+          }),
+        );
+        async function until(condition: () => Promise<boolean>) {
+          const deadline = Date.now() + 10000;
+          while (!(await condition())) {
+            assert(Date.now() < deadline, "worker condition timed out");
+            await sleep(15);
+          }
+        }
+        const env = {
+          NODE_ENV: "test",
+          MONGODB_URI: uri,
+          MONGODB_DB: db.databaseName,
+          ENCRYPTION_KEYS: `v2:${cfg.encryptionKeys.v2.toString("base64")}`,
+          ENCRYPTION_ACTIVE_KEY: "v2",
+          AUTH_TOKENS_FILE: auth,
+          WORKER_CONCURRENCY: "3",
+          WORKER_ENDPOINT_CONCURRENCY: "2",
+          ALLOW_PRIVATE_DESTINATIONS: "true",
+        };
+        function launch() {
+          const child = spawn(process.execPath, ["src/worker/main.ts"], {
+            env,
+            stdio: "inherit",
+          });
+          const exited = once(child, "exit");
+          return { child, exited };
+        }
+        let worker: ReturnType<typeof launch> | undefined;
+        const endpointIds = ["end_0000000000000001", "end_0000000000000002"];
+        const rows = Array.from({ length: 14 }, (_, i) => ({
+          ...fixture(),
+          endpointId: endpointIds[i < 12 ? 0 : 1],
+        }));
+        const owned = { _id: { $in: rows.map((row) => row._id) } };
+        try {
+          await writeFile(
+            auth,
+            JSON.stringify({
+              ["a".repeat(64)]: { tenantId: tenant, role: "operator" },
+            }),
+          );
+          for (const [i, receiver] of receivers.entries()) {
+            receiver.listen(0, "localhost");
+            await once(receiver, "listening");
+            const endpointId = endpointIds[i];
+            const template = await endpoints.findOne({ _id: id });
+            assert(template);
+            await endpoints.insertOne({
+              ...template,
+              _id: endpointId,
+              status: "active",
+              url: `http://localhost:${(receiver.address() as AddressInfo).port}`,
+              secrets: [
+                encryptSecret(cfg, tenant, endpointId, "active", secret),
+              ],
+            });
+          }
+          await jobs.insertMany(rows.slice(0, 12));
+          worker = launch();
+          await until(async () => live[0] === 2);
+          await jobs.insertMany(rows.slice(12));
+          await until(async () => live[1] === 1);
+          await sleep(100);
+          assert.equal(
+            await jobs.countDocuments({ ...owned, status: "IN_FLIGHT" }),
+            3,
+          );
+          assert.equal(
+            await jobs.countDocuments({
+              ...owned,
+              status: "PENDING",
+              leaseToken: 0,
+            }),
+            11,
+          );
+          releaseFast.resolve();
+          await until(
+            async () =>
+              (await jobs.countDocuments({
+                ...owned,
+                endpointId: endpointIds[1],
+                status: "SUCCEEDED",
+              })) === 2,
+          );
+          assert.equal(
+            await jobs.countDocuments({ ...owned, status: "IN_FLIGHT" }),
+            2,
+          );
+          assert.equal(
+            await jobs.countDocuments({
+              ...owned,
+              status: "PENDING",
+              leaseToken: 0,
+            }),
+            10,
+          );
+          assert(worker.child.kill("SIGTERM"));
+          await sleep(450);
+          assert.equal(worker.child.exitCode, null);
+          release.resolve();
+          assert.deepEqual(await worker.exited, [0, null]);
+          assert.equal(
+            await jobs.countDocuments({ ...owned, status: "SUCCEEDED" }),
+            4,
+          );
+          assert.equal(
+            await jobs.countDocuments({ ...owned, status: "IN_FLIGHT" }),
+            0,
+          );
+          worker = launch();
+          await until(
+            async () =>
+              (await jobs.countDocuments({ ...owned, status: "SUCCEEDED" })) ===
+              rows.length,
+          );
+          worker.child.kill("SIGTERM");
+          assert.deepEqual(await worker.exited, [0, null]);
+          assert.equal(duplicates, 0);
+          assert.equal(hits.size, rows.length);
+          assert.deepEqual(peak, [2, 1]);
+          assert.equal(peakTotal, 3);
+          t.diagnostic(
+            JSON.stringify({
+              peak,
+              peakTotal,
+              delivered: hits.size,
+              duplicates,
+              pendingAtDrain: 10,
+            }),
+          );
+        } finally {
+          releaseFast.resolve();
+          release.resolve();
+          if (
+            worker &&
+            worker.child.exitCode === null &&
+            worker.child.signalCode === null
+          ) {
+            worker.child.kill("SIGTERM");
+            await worker.exited;
+          }
+          for (const receiver of receivers)
+            if (receiver.listening)
+              await new Promise<void>((resolve) =>
+                receiver.close(() => resolve()),
+              );
+          await rm(auth, { force: true });
+          await rm(dir, { recursive: true });
         }
       },
     );
