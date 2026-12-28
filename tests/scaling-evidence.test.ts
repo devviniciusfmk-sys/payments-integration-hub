@@ -53,7 +53,7 @@ function fixture() {
           elapsedMs: 4000,
           succeeded: 400,
           deliveriesPerSecond: 100,
-          claimP95Ms: 2,
+          claimP95Ms: 2.738,
         },
         reconciliation: {
           withinTransactionLimit: true,
@@ -63,10 +63,10 @@ function fixture() {
       }),
     };
   });
-  const path = `../bench/results/summary-${sha.slice(0, 12)}.json`;
+  const path = `evidence/bench/summary-${sha.slice(0, 12)}.json`;
   const summary = buildSeries(originals);
   const files = new Map(
-    originals.map((f) => ["../bench/results/" + f.name, f.raw]),
+    originals.map((f) => ["evidence/bench/" + f.name, f.raw]),
   );
   files.set(path, JSON.stringify(summary));
   const read = (p: string) => {
@@ -98,11 +98,32 @@ test("checks every original and recalculates the cited summary", () => {
     checkScalingEvidence(citation.replace("[9]", "[11]"), read),
   ).not.toEqual([]);
   files.set(path, JSON.stringify(summary));
-  files.set("../bench/results/" + originals[3].name, originals[3].raw + " ");
+  files.set("evidence/bench/" + originals[3].name, originals[3].raw + " ");
   expect(checkScalingEvidence(citation, read)).not.toEqual([]);
-  files.delete("../bench/results/" + originals[3].name);
+  files.delete("evidence/bench/" + originals[3].name);
   expect(checkScalingEvidence(citation, read)).not.toEqual([]);
 });
+test("allows only correctly rounded values and explicit estimate labels", () => {
+  const { read, path } = fixture();
+  const claim = (n: string) => `[${n}](${path}#deliveries.worstClaimP95Ms)`;
+  for (const n of ["3", "2.7", "2.74", "2.738"])
+    expect(checkScalingEvidence(claim(n), read)).toEqual([]);
+  for (const n of ["2", "2.8", "2.73", "2.739", "3e0"])
+    expect(checkScalingEvidence(claim(n), read)).not.toEqual([]);
+  expect(
+    checkScalingEvidence(
+      "| 10x estimate | text |\n| 100x estimate | text |",
+      read,
+    ),
+  ).toEqual([]);
+  for (const raw of [
+    "| 10x |",
+    "| 100x estimate | 20 ms |",
+    claim("3").replace("evidence/bench/", "../bench/results/"),
+  ])
+    expect(checkScalingEvidence(raw, read)).not.toEqual([]);
+});
+
 test("rejects repeated rounds, different workload, small loads and mixed SHA", () => {
   const { originals } = fixture();
   expect(() => buildSeries(originals.slice(1))).toThrow();

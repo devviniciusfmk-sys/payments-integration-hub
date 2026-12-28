@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { buildSeries } from "./series.ts";
 
 const reference =
-  /\[([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\]\((\.\.\/bench\/results\/[a-zA-Z0-9_-]+\.json)#([a-zA-Z]+[a-zA-Z0-9]*(?:\.[a-zA-Z]+[a-zA-Z0-9]*)+)\)/g;
+  /\[([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\]\((evidence\/bench\/[a-zA-Z0-9_-]+\.json)#([a-zA-Z]+[a-zA-Z0-9]*(?:\.[a-zA-Z]+[a-zA-Z0-9]*)+)\)/g;
+
+function matchesMetric(value: number, label: string): boolean {
+  if (value === Number(label)) return true;
+  if (!/^\d+(?:\.\d+)?$/.test(label)) return false;
+  const decimals = label.split(".")[1]?.length ?? 0;
+  return decimals <= 6 && value.toFixed(decimals) === label;
+}
 
 function lookup(report: unknown, key: string) {
   let item = report;
@@ -21,20 +28,22 @@ export function checkScalingEvidence(
   const errors: string[] = [];
   const reports = new Map<string, unknown>();
   const prose = text
+    // Scenario labels are workload multipliers, never observed results.
+    .replace(/^\| (?:10|100)x estimate \|/gm, "| estimate |")
     .replace(reference, (_, number, path, metric) => {
       try {
         if (!reports.has(path)) {
           const summary = JSON.parse(read(path));
           assert.equal(
             path,
-            `../bench/results/summary-${summary.sha.slice(0, 12)}.json`,
+            `evidence/bench/summary-${summary.sha.slice(0, 12)}.json`,
           );
           assert(Array.isArray(summary.rounds) && summary.rounds.length === 5);
           const originals = summary.rounds.map(({ file }: { file: string }) => {
             assert(
               typeof file === "string" && /^[A-Za-z0-9_-]+\.json$/.test(file),
             );
-            return { name: file, raw: read(`../bench/results/${file}`) };
+            return { name: file, raw: read(`evidence/bench/${file}`) };
           });
           assert.deepEqual(summary, buildSeries(originals));
           reports.set(path, summary);
@@ -48,7 +57,7 @@ export function checkScalingEvidence(
           !path.endsWith(`-${sha.slice(0, 12)}.json`) ||
           typeof exact !== "number" ||
           !Number.isFinite(exact) ||
-          exact !== Number(number)
+          !matchesMetric(exact, number)
         ) {
           errors.push(
             `number without matching bench evidence: ${number} (${metric})`,

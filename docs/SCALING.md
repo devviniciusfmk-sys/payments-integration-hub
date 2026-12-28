@@ -1,10 +1,14 @@
 # Scaling
 
-| Scenario | Evidence | First bottleneck |
+The [concurrency sweep](evidence/README.md#load) peaked near the rate observed with ten requests in flight. Moving from ten to fifty and then to one hundred fifty raised tail latency while throughput fell slightly. More connections alone will not clear that queue.
+
+| Scenario | Evidence or assumption | First pressure point and response |
 | --- | --- | --- |
-| Baseline | [Five local bursts](evidence/README.md) with [600](../bench/results/summary-52d4a7f7175c.json#workload.concurrency) concurrent requests each. Minimum rates were [339.7911153939265](../bench/results/summary-52d4a7f7175c.json#ingress.lowestRequestsPerSecond) requests/s and [322.8703410955969](../bench/results/summary-52d4a7f7175c.json#deliveries.lowestDeliveriesPerSecond) deliveries/s. Worst request and claim latencies at the ninety-fifth percentile were [1630.5991900000001](../bench/results/summary-52d4a7f7175c.json#ingress.worstLatencyP95Ms) ms and [10.304626999999982](../bench/results/summary-52d4a7f7175c.json#deliveries.worstClaimP95Ms) ms respectively. | Throughput flattened as concurrency increased and requests queued. The limiting component was not isolated. |
-| Tenfold workload | Unmeasured. | Unmeasured. |
-| Hundredfold workload | Unmeasured. | Unmeasured. |
+| Baseline | Five bursts of [600](evidence/bench/summary-52d4a7f7175c.json#workload.concurrency) concurrent requests. Lowest rates: [340](evidence/bench/summary-52d4a7f7175c.json#ingress.lowestRequestsPerSecond) requests/s and [323](evidence/bench/summary-52d4a7f7175c.json#deliveries.lowestDeliveriesPerSecond) deliveries/s. | Worst request and queue claim latencies at the ninety-fifth percentile were [1631](evidence/bench/summary-52d4a7f7175c.json#ingress.worstLatencyP95Ms) ms and [10](evidence/bench/summary-52d4a7f7175c.json#deliveries.worstClaimP95Ms) ms. The test did not isolate a single limiting component. |
+| 10x estimate | Sustain ten times the observed peak arrival rate with the same duplicate mix on the same host. | Ingress would queue first. Bound outstanding requests per tenant, return a retry delay before accepting excess work and scale stateless API instances. Measure transaction latency and pool wait time before adding connections. |
+| 100x estimate | Assume ingress has scaled and the ratio of deliveries to unique events is unchanged. | A shared delivery queue would likely fall behind, especially with slow receivers. Partition by tenant and endpoint, feed partitions from a transactional outbox and scale workers by oldest due job. Load-test a hot tenant and crash recovery before switching. |
+
+Both estimates are hypotheses. The benchmark times ingress and delivery separately. A combined run must measure backlog growth and drain time before setting capacity targets.
 
 Keep the machine, exact source commit, workload and command with each original run. The [evidence protocol](EXTERNAL-VERIFICATION.md#performance) describes the required rounds and the validated summary. Link reported figures to fields in that summary. Record the ingress request rate and tail latency, successful deliveries per second, tail latency of successful queue claims, and MongoDB operation counters and CPU per phase. These separate phases describe the measured fixture. Steady-state capacity under simultaneous traffic requires its own measurement.
 
