@@ -41,4 +41,4 @@ After all rounds, preserve the five original JSON files and their hashes. Place 
 
 The integrated benchmark tooling builds `summary-<first 12 hex digits of SHA>.json` with `node scripts/bench-summary.ts` followed by the five original paths. The summary's `rounds` manifest records each original's local filename and the SHA-256 of its bytes. Validate the summary by reopening the five files and recalculating its metrics. Link each number in [Scaling](SCALING.md) to its exact field in the summary, such as `ingress.worstLatencyP95Ms`, and link to each of the five originals in the evidence index. Report the tested workload and measured limits. Establish a bottleneck from the data before naming one.
 
-The final candidate's screenshots, chaos evidence and benchmark results are pending.
+The [load and recovery results](evidence/README.md) cover commit `52d4a7f7175c`. The [GraphiQL screenshot](images/graphiql-demo.png) and [Jaeger trace](images/jaeger-retry.png) illustrate the workflow. The source checkout for each capture is unconfirmed, so neither image verifies that commit.

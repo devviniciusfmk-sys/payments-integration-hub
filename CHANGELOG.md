@@ -4,9 +4,7 @@
 
 - Add the live local demo and development GraphiQL query links.
 - Bound worker concurrency globally and per destination; name telemetry stages ingress, persist and delivery.
-
 - Run the isolated chaos exercise with `npm run chaos` and export verified delivery and payment evidence.
-
 - Document the running hub, the synthetic delivery demo and how to verify recovery.
 - Reconcile payment projections against a local gateway snapshot and retain discrepancy history.
 - Add an isolated benchmark runner and a source check for reported scaling figures.

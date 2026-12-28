@@ -48,7 +48,7 @@ flowchart LR
 
 ## Tracing a retry
 
-The receiver returned HTTP 429 on the first attempt. The worker retried and the second delivery succeeded. In Jaeger, both attempts belong to the same trace as the incoming webhook and the database write.
+Jaeger marks the first delivery attempt as an error and shows a retry without an error. Both attempts share a trace with the incoming webhook and the database write. The [retry scenario](docs/E10-EXTERNAL.md) calls for HTTP 429 followed by 200. The screenshot does not display the response codes.
 
 ![Jaeger timeline showing ingress, persistence, a failed delivery and a successful retry](docs/images/jaeger-retry.png)
 

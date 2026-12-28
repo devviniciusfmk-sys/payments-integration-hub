@@ -29,5 +29,4 @@ requirements until supported by runtime evidence.
 | Unknown code dispatched | Audit only, no subscription | [gateway.test.ts](../tests/gateway.test.ts) · `an unknown gateway code is audit-only` checks classification only | Partial |
 | Unintended Mongo exposure | No published MongoDB port; use a private Unix socket for the local demo | [compose-local.test.ts](../tests/compose-local.test.ts) checks local Compose configuration; live isolation remains unverified | Partial |
 
-The local checks do not
-establish gateway interoperability, live isolation or end-to-end recovery.
+The tests listed here do not establish gateway interoperability or live isolation. The [recovery exercise](evidence/README.md#recovery) covers a worker interruption and a MongoDB outage with synthetic traffic.

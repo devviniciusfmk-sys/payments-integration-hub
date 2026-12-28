@@ -22,7 +22,7 @@ The burst latency is mostly waiting in line. One run at each lower concurrency s
 | 50 | 372 | 350 ms |
 | 150 | 370 | 1,520 ms |
 
-Source files: [bench](bench/), with the five rounds hashed in the summary.
+The [summary](bench/summary-52d4a7f7175c.json) records the SHA-256 of each run: [round 1](bench/2026-12-28T172054-100Z-52d4a7f7175c.json), [round 2](bench/2026-12-28T172105-937Z-52d4a7f7175c.json), [round 3](bench/2026-12-28T172117-791Z-52d4a7f7175c.json), [round 4](bench/2026-12-28T172129-724Z-52d4a7f7175c.json), [round 5](bench/2026-12-28T172141-546Z-52d4a7f7175c.json). See the [benchmark directory](bench/) for the separate concurrency trials.
 
 ## Recovery
 
