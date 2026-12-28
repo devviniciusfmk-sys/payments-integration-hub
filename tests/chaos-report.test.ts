@@ -1,4 +1,6 @@
+import { type Db, Long } from "mongodb";
 import { expect, test } from "vitest";
+import { verifyCollectedEvidence } from "../scripts/chaos/collect-totals.ts";
 import { verifyReport } from "../scripts/chaos/report.ts";
 
 const sha = "a".repeat(40);
@@ -44,6 +46,47 @@ function fixture() {
   }));
   return { events, deliveries, receipts, attempts, sha, runId: run };
 }
+test("complete evidence rejects bad collected totals despite valid deliveries", async () => {
+  const runId = "a".repeat(24);
+  const report = fixture();
+  report.runId = runId;
+  report.events = report.events.map((id) => id.replace(run, runId));
+  report.deliveries = report.deliveries.map((row) => ({
+    ...row,
+    eventId: row.eventId.replace(run, runId),
+  }));
+  const evidence = { ...observations(), runId };
+  const env = {
+    NODE_ENV: "test",
+    CHAOS_ENABLED: "1",
+    COMPOSE_PROJECT_NAME: `hubchaos-${runId}`,
+    MONGODB_URI: "mongodb://mongo:27017/?replicaSet=rs0",
+    MONGODB_DB: "hub_chaos",
+  };
+  const rows = Array.from({ length: 250 }, (_, i) => ({
+    paymentRef: `pi_${runId}${String(i).padStart(4, "0")}`,
+    currency: "USD",
+    capturedMinor: Long.fromNumber(1600),
+  }));
+  const db = {
+    databaseName: "hub_chaos",
+    collection: () => ({
+      find: () => ({ limit: () => ({ toArray: async () => rows }) }),
+    }),
+  } as unknown as Db;
+  const verify = () =>
+    verifyCollectedEvidence(db, env, runId, sha, ["dest"], report, evidence);
+  await expect(verify()).resolves.toMatchObject({
+    events: 1000,
+    payments: 250,
+    capturedMinor: "400000",
+  });
+  const first = rows[0];
+  rows[0] = rows[1];
+  await expect(verify()).rejects.toThrow();
+  rows[0] = { ...first, capturedMinor: Long.fromNumber(1599) };
+  await expect(verify()).rejects.toThrow();
+});
 test("event IDs follow Stripe format and distinguish runs and indices", () => {
   const ids = ["run123", "run1230"].flatMap((runId) =>
     Array.from(
