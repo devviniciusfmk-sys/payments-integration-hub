@@ -91,6 +91,7 @@ async function main() {
     await app.listen({ host: config.host, port: config.port });
     listening = true;
     if (stopping) return await app.close();
+    process.send?.("hub-ready");
     console.log(`hub ready on port ${config.port}`);
   } catch (cause) {
     await app.close().catch(() => console.error("Hub shutdown failed"));

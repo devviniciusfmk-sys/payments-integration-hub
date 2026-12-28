@@ -426,7 +426,7 @@ test("E10 M1 and M2 correlate separate events, count 200 and 429/200, and expose
           true,
         );
         expect(span?.attributes).toEqual({
-          "hub.stage": 3,
+          "hub.stage": "delivery",
           "hub.delivery_attempt": index + 1,
         });
         expect(span?.status).toBe(status === 200 ? "OK" : "ERROR");
@@ -455,10 +455,10 @@ test("E10 M1 and M2 correlate separate events, count 200 and 429/200, and expose
       ...worker.delta(baseline[1], metrics[1]),
     };
     expect(counts).toEqual({
-      "1/ok": 2,
-      "2/ok": 2,
-      "3/success": 2,
-      "3/http_error": 1,
+      "ingress/ok": 2,
+      "persist/ok": 2,
+      "delivery/success": 2,
+      "delivery/http_error": 1,
     });
     expect(metrics).toEqual([api.metrics(), worker.metrics()]);
     for (const m of metrics)
@@ -504,8 +504,8 @@ test("counter delta uses one emitter lifetime; a restarted emitter invalidates t
   const baseline = source.metrics();
   source.telemetry.start("webhook").end("ok");
   const final = source.metrics();
-  expect(source.delta(baseline, final)).toEqual({ "1/ok": 1 });
-  expect(source.delta(final, final)).toEqual({ "1/ok": 0 });
+  expect(source.delta(baseline, final)).toEqual({ "ingress/ok": 1 });
+  expect(source.delta(final, final)).toEqual({ "ingress/ok": 0 });
   expect(() => source.delta(final, baseline)).toThrow("Counter decreased");
   const restart = createStageSource(() => {});
   expect(() => restart.delta(baseline, restart.metrics())).toThrow(

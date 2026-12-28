@@ -65,6 +65,7 @@ console.log("simulated migration");
 """)
         program = """
 import { writeFileSync } from "node:fs";
+process.send?.("hub-ready");
 console.log(`started ${import.meta.filename}`);
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
@@ -176,8 +177,10 @@ setInterval(() => {}, 100);
         self.assertEqual(after, self.foreign)
 
     def test_demo_interrupt_stops_both_apps_and_cleans_credentials(self):
-        code, log = self.invoke("local", sig=signal.SIGINT, trigger=lambda out: out.count("started ") == 2)
+        code, log = self.invoke("local", sig=signal.SIGINT, trigger=lambda out: out.count("started ") == 2 and "Demo command:" in out)
         self.assertEqual(code, 130, log)
+        self.assertIn("Demo command: npm run demo", log)
+        self.assertFalse((self.checkout / ".hub-demo-session.json").exists())
         for entry in ("src/main.ts", "src/worker/main.ts"):
             self.assertEqual((self.checkout / f"{entry}.stopped").read_text(), "SIGINT")
         self.assertEqual(self.state(), self.foreign)

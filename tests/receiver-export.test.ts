@@ -60,8 +60,13 @@ test("SDK boundary supplies only fixed fields, counts and statuses", async () =>
   const delivery = source.telemetry.start("delivery", root.traceparent, 1);
   delivery.end("http_error");
   expect(add.mock.calls).toEqual([
-    ["hub.operations", "1", 1, { "hub.stage": 1, "hub.result": "ok" }],
-    ["hub.operations", "1", 1, { "hub.stage": 3, "hub.result": "http_error" }],
+    ["hub.operations", "1", 1, { "hub.stage": "ingress", "hub.result": "ok" }],
+    [
+      "hub.operations",
+      "1",
+      1,
+      { "hub.stage": "delivery", "hub.result": "http_error" },
+    ],
   ]);
   const item = span.mock.calls[1]?.[0];
   expect(Object.keys(item).sort()).toEqual(
@@ -79,7 +84,7 @@ test("SDK boundary supplies only fixed fields, counts and statuses", async () =>
   expect(item).toMatchObject({
     name: "delivery",
     status: "ERROR",
-    attributes: { "hub.stage": 3, "hub.delivery_attempt": 1 },
+    attributes: { "hub.stage": "delivery", "hub.delivery_attempt": 1 },
   });
   expect(() =>
     source.telemetry.start("webhook", undefined, undefined, Number.NaN),

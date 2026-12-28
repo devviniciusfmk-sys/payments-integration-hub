@@ -7,31 +7,29 @@ import {
 
 // Independent expectation from the E10 matrix, indexed by result.
 const expectedStages = {
-  ok: [1, 2],
-  error: [1, 2, 3],
-  duplicate: [2],
-  success: [3],
-  http_error: [3],
-  gone: [3],
-  timeout: [3],
-  network: [3],
-  redirect: [3],
-  lost_lease: [3],
-  paused: [3],
-  disabled: [3],
-  signing_unavailable: [3],
-  circuit_open: [3],
-} satisfies Record<Result, number[]>;
+  ok: ["ingress", "persist"],
+  error: ["ingress", "persist", "delivery"],
+  duplicate: ["persist"],
+  success: ["delivery"],
+  http_error: ["delivery"],
+  gone: ["delivery"],
+  timeout: ["delivery"],
+  network: ["delivery"],
+  redirect: ["delivery"],
+  lost_lease: ["delivery"],
+  paused: ["delivery"],
+  disabled: ["delivery"],
+  signing_unavailable: ["delivery"],
+  circuit_open: ["delivery"],
+} satisfies Record<Result, string[]>;
 const parent = `00-${"1".repeat(32)}-${"2".repeat(16)}-01`;
 const stageCases = [
-  { number: 1, name: "ingress", start: (t: Telemetry) => t.start("webhook") },
+  { name: "ingress", start: (t: Telemetry) => t.start("webhook") },
   {
-    number: 2,
     name: "persist",
     start: (t: Telemetry) => t.start("event", parent),
   },
   {
-    number: 3,
     name: "delivery",
     start: (t: Telemetry) => t.start("delivery", parent, 1),
   },
@@ -39,14 +37,14 @@ const stageCases = [
 for (const stage of stageCases) {
   test.each([...Object.entries(expectedStages), ["unknown", []]] as [
     string,
-    number[],
-  ][])(`stage ${stage.number} / %s`, (result, permitted) => {
+    string[],
+  ][])(`stage ${stage.name} / %s`, (result, permitted) => {
     const emit = vi.fn();
     const source = createStageSource(emit);
     const span = stage.start(source.telemetry);
     const before = source.metrics();
     const end = () => span.end(result as Result);
-    if (!permitted.includes(stage.number)) {
+    if (!permitted.includes(stage.name)) {
       expect(end).toThrow("Invalid stage result");
       expect(emit).not.toHaveBeenCalled();
       expect(source.metrics()).toEqual(before);
@@ -57,10 +55,10 @@ for (const stage of stageCases) {
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit.mock.calls[0][0]).toMatchObject({
       name: stage.name,
-      attributes: { "hub.stage": stage.number },
+      attributes: { "hub.stage": stage.name },
     });
     expect(source.delta(before, source.metrics())).toEqual({
-      [`${stage.number}/${result}`]: 1,
+      [`${stage.name}/${result}`]: 1,
     });
   });
 }

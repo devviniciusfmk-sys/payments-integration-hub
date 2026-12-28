@@ -84,6 +84,7 @@ test("exporter receives two correlated flows and cumulative stage/result counts 
           ? ["hub.stage", "hub.delivery_attempt"]
           : ["hub.stage"],
       );
+      expect(span.attributes[0].value).toEqual({ stringValue: span.name });
       return span;
     });
   expect(spans).toHaveLength(7);
@@ -104,13 +105,13 @@ test("exporter receives two correlated flows and cumulative stage/result counts 
   const counts = [api.metricsText(), worker.metricsText()];
   expect(counts[0].trim().split("\n").sort()).toEqual([
     "# TYPE hub_operations_total counter",
-    'hub_operations_total{stage="1",result="ok"} 2',
-    'hub_operations_total{stage="2",result="ok"} 2',
+    'hub_operations_total{stage="ingress",result="ok"} 2',
+    'hub_operations_total{stage="persist",result="ok"} 2',
   ]);
   expect(counts[1].trim().split("\n").sort()).toEqual([
     "# TYPE hub_operations_total counter",
-    'hub_operations_total{stage="3",result="http_error"} 1',
-    'hub_operations_total{stage="3",result="success"} 2',
+    'hub_operations_total{stage="delivery",result="http_error"} 1',
+    'hub_operations_total{stage="delivery",result="success"} 2',
   ]);
   const occurrences = (text: string) => text.split(marker).length - 1;
   const report: string[] = [];
