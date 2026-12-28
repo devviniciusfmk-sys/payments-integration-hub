@@ -296,6 +296,52 @@ export async function composeRun({ repo, project, sha, socket }) {
   return {
     env,
     cleanup,
+    async interruptWorker(runId) {
+      if (socket)
+        throw new Error(
+          "Worker interruption is unavailable in local demo mode",
+        );
+      const { interruptVerifiedWorker, workerSourcesFromConfig } = await import(
+        "./chaos/interrupt-worker.ts"
+      );
+      const name = `${project}-worker-1`;
+      const identity = observed.get(`container:${name}`);
+      if (!identity)
+        throw new Error("Worker identity was not captured at startup");
+      const sources = workerSourcesFromConfig(
+        config,
+        repo,
+        env.CHAOS_AUTH_TOKENS_FILE ?? "",
+      );
+      await interruptVerifiedWorker({
+        project,
+        runId,
+        id: identity.id,
+        sha,
+        owner,
+        sources,
+        async inspect() {
+          const rows = JSON.parse(
+            await docker(["container", "inspect", identity.id], {
+              capture: true,
+            }),
+          );
+          if (
+            !Array.isArray(rows) ||
+            rows.length !== 1 ||
+            rows[0].Name !== `/${name}` ||
+            rows[0].Created !== identity.createdAt
+          )
+            throw new Error("Worker identity changed");
+          return rows[0];
+        },
+        async interrupt(id) {
+          await docker(["container", "kill", "--signal", "KILL", id], {
+            capture: true,
+          });
+        },
+      });
+    },
     async up(services) {
       try {
         await docker(
