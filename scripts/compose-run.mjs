@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const ownerLabel = "hub.run.owner";
 const composeLabel = "com.docker.compose.";
@@ -35,10 +36,11 @@ export function launch(command, args, options = {}) {
 
 async function command(executable, args, options) {
   const { code, output } = await launch(executable, args, options).done;
-  if (code !== 0)
-    throw new Error(
-      `${executable} ${args.includes("compose") ? "compose" : args[0]} failed`,
-    );
+  if (code !== 0) {
+    const [kind, action] = args[0] === "--host" ? args.slice(2) : args;
+    const operation = kind === "container" ? `container ${action}` : kind;
+    throw new Error(`${executable} ${operation} failed`);
+  }
   return output.trim();
 }
 
@@ -61,7 +63,14 @@ async function localSocket(env) {
   return host;
 }
 
-export async function composeRun({ repo, project, sha, socket }) {
+export async function composeRun({
+  repo,
+  project,
+  sha,
+  socket,
+  fixtureEnv,
+  signal,
+}) {
   const sourceEnv = process.env;
   const host = await localSocket(sourceEnv);
   const env = Object.fromEntries(
@@ -75,7 +84,7 @@ export async function composeRun({ repo, project, sha, socket }) {
     env.HUB_MONGO_UID = String(socket.uid);
     env.HUB_MONGO_GID = String(socket.gid);
   }
-  Object.assign(env, {
+  Object.assign(env, fixtureEnv, {
     DOCKER_HOST: host,
     COMPOSE_PROJECT_NAME: project,
     CHAOS_SHA: sha,
@@ -293,9 +302,207 @@ export async function composeRun({ repo, project, sha, socket }) {
       );
   }
 
+  const recovered = new Map();
+
+  async function inspectObserved(type, name) {
+    signal?.throwIfAborted();
+    const original = observed.get(`${type}:${name}`);
+    if (!original) throw new Error(`Missing startup identity for ${name}`);
+    const [row] = JSON.parse(
+      await docker([type, "inspect", original.id], { capture: true }),
+    );
+    const id = type === "volume" ? row?.Name : (row?.Id ?? row?.ID);
+    const key = expected[type].get(name);
+    const [, role] = types[type];
+    const labels = row?.Config?.Labels ?? row?.Labels;
+    if (
+      id !== original.id ||
+      row?.Name?.replace(/^\//, "") !== name ||
+      (row.CreatedAt ?? row.Created) !== original.createdAt ||
+      labels?.[ownerLabel] !== owner ||
+      labels["hub.chaos"] !== "1" ||
+      labels["hub.sha"] !== sha ||
+      labels[`${composeLabel}project`] !== project ||
+      labels[`${composeLabel}${role}`] !== key
+    )
+      throw new Error(`Resource identity changed for ${name}`);
+    return row;
+  }
+
+  async function container(service) {
+    if (socket)
+      throw new Error("Chaos actions are unavailable in local demo mode");
+    const networkName = `${project}_chaosnet`;
+    const network = await inspectObserved("network", networkName);
+    const target = await inspectObserved(
+      "container",
+      `${project}-${service}-1`,
+    );
+    const networks = target.NetworkSettings?.Networks ?? {};
+    const networkId = network.Id ?? network.ID;
+    const attachedId = networks[networkName]?.NetworkID;
+    if (
+      network.Internal !== true ||
+      target.HostConfig?.NetworkMode !== networkName ||
+      Object.keys(target.HostConfig?.PortBindings ?? {}).length ||
+      Object.keys(networks).some((name) => name !== networkName) ||
+      (attachedId && attachedId !== networkId) ||
+      (target.State?.Running && attachedId !== networkId)
+    )
+      throw new Error(`Unsafe chaos network for ${service}`);
+    return target;
+  }
+
+  async function faultTarget(service, runId) {
+    const target = await container(service);
+    const { checkTarget } = await import("./chaos/preflight.ts");
+    if (service === "worker") {
+      const { workerSourcesFromConfig } = await import(
+        "./chaos/interrupt-worker.ts"
+      );
+      const sources = workerSourcesFromConfig(
+        config,
+        repo,
+        env.CHAOS_AUTH_TOKENS_FILE ?? "",
+      );
+      checkTarget(
+        project,
+        runId,
+        service,
+        target.Id,
+        target,
+        undefined,
+        undefined,
+        sources,
+      );
+    } else {
+      const volumes = [];
+      for (const key of ["mongo-data", "mongo-config"]) {
+        const name = `${project}_${key}`;
+        const inspect = await inspectObserved("volume", name);
+        const consumers = await docker(
+          ["ps", "-aq", "--no-trunc", "--filter", `volume=${name}`],
+          { capture: true },
+        );
+        volumes.push({
+          inspect,
+          consumers: consumers.split("\n").filter(Boolean),
+        });
+      }
+      checkTarget(
+        project,
+        runId,
+        service,
+        target.Id,
+        target,
+        `${repo}/docker/mongo-healthcheck.js`,
+        volumes,
+      );
+    }
+    return target;
+  }
+
+  async function requireRecovered(service, id) {
+    const baseline = recovered.get(service);
+    if (!baseline || baseline.id !== id)
+      throw new Error(`Missing ${service} recovery`);
+    const target = await faultTarget(service, baseline.runId);
+    if (
+      !target.State?.Running ||
+      target.State.StartedAt !== baseline.startedAt ||
+      (service === "mongo" && target.State.Health?.Status !== "healthy")
+    )
+      throw new Error(`${service} recovery could not be verified`);
+  }
+
   return {
-    env,
     cleanup,
+    async chaosExec(service, entry, args = [], input) {
+      const target = await container(service);
+      if (!target.State?.Running) throw new Error(`${service} is unavailable`);
+      signal?.throwIfAborted();
+      return docker(
+        [
+          "container",
+          "exec",
+          ...(input === undefined ? [] : ["-i"]),
+          target.Id,
+          "node",
+          entry,
+          ...args,
+        ],
+        { capture: true, input, signal },
+      );
+    },
+    async chaosFault(service, runId, whileDown, afterStart) {
+      if (service !== "worker" && service !== "mongo")
+        throw new Error("Invalid chaos fault target");
+      const initial = await faultTarget(service, runId);
+      const id = initial.Id;
+      if (
+        !initial.State?.Running ||
+        !initial.State.StartedAt ||
+        (service === "mongo" && initial.State.Health?.Status !== "healthy")
+      )
+        throw new Error(`${service} was not ready before interruption`);
+      signal?.throwIfAborted();
+      await docker(["container", "kill", "--signal", "KILL", id], {
+        capture: true,
+      });
+
+      const stopped = await faultTarget(service, runId);
+      if (
+        stopped.State?.Running !== false ||
+        stopped.State.Status !== "exited" ||
+        stopped.State.ExitCode !== 137 ||
+        stopped.State.StartedAt !== initial.State.StartedAt
+      )
+        throw new Error(`${service} interruption was not observed`);
+      const unavailableAt = new Date().toISOString();
+      await whileDown();
+      await sleep(1000, undefined, { signal });
+
+      const beforeStart = await faultTarget(service, runId);
+      if (
+        beforeStart.State?.Running !== false ||
+        beforeStart.State.Status !== "exited" ||
+        beforeStart.State.FinishedAt !== stopped.State.FinishedAt
+      )
+        throw new Error(`${service} changed during the outage`);
+      signal?.throwIfAborted();
+      await docker(["container", "start", id], { capture: true });
+
+      const deadline = performance.now() + 60_000;
+      let startedAt;
+      for (;;) {
+        const current = await faultTarget(service, runId);
+        if (
+          !current.State?.Running ||
+          !current.State.StartedAt ||
+          current.State.StartedAt === initial.State.StartedAt
+        )
+          throw new Error(
+            `${service} did not return on the original container`,
+          );
+        startedAt ??= current.State.StartedAt;
+        if (startedAt !== current.State.StartedAt)
+          throw new Error(`${service} restarted again during recovery`);
+        if (service !== "mongo" || current.State.Health?.Status === "healthy")
+          break;
+        if (performance.now() >= deadline)
+          throw new Error("MongoDB recovery timed out");
+        await sleep(500, undefined, { signal });
+      }
+      if (afterStart) await afterStart();
+      recovered.set(service, { id, startedAt, runId });
+      await requireRecovered(service, id);
+      return {
+        targetId: id,
+        unavailableAt,
+        healthyAt: new Date().toISOString(),
+      };
+    },
+    requireRecovered,
     async up(services) {
       try {
         await docker(

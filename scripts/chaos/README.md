@@ -4,22 +4,21 @@ This exercise checks whether deliveries finish after a worker interruption and a
 
 ## Prepare the exercise
 
-- Use a clean checkout, Node.js 24, installed dependencies and the pinned images already present on a local Docker daemon. Load disposable settings and point `CHAOS_AUTH_TOKENS_FILE` at the private fixture file prepared for the exercise.
-- Run the authorized exercise in the foreground through the lifecycle launcher. Replace `EXERCISE_COMMAND` and its arguments with the exercise program. The launcher starts the stack and supplies `CHAOS_RUN_ID`, `CHAOS_SHA`, `COMPOSE_PROJECT_NAME` and the selected local `DOCKER_HOST` to that program.
+- Use a clean checkout, Node.js 24, installed dependencies and the pinned images already present on a local Docker daemon. Run the exercise in the foreground.
 
-```text
-bash scripts/chaos/run.sh EXERCISE_COMMAND [ARG ...]
+```sh
+npm run chaos
 ```
 
-- Each invocation chooses a fresh Compose project and refuses a collision. Write evidence outside the disposable stack. The launcher stops and removes its verified containers, networks and disposable MongoDB volumes after the command finishes, fails or receives INT/TERM. Docker startup settles before cleanup begins. Keep the launcher and its exercise command running until the evidence has been copied out.
-- Cleanup checks the pre-start inventory, creation time and all ownership labels. Resources with incomplete proof are left in place and the command reports an error. It cannot complete after SIGKILL, a host outage or a Docker daemon that stops responding. Use the reported project and original daemon when investigating incomplete cleanup.
-- Use the project's own MongoDB replica set, data and config volumes, worker, API and fake receiver. Use disposable credentials. Keep the target inventory and resource limits with the evidence.
-- Before any interruption, independently verify that the targets belong to the run. The [MongoDB preflight](check-mongo.ts) checks container identity, network, mounts and volume consumers. A mismatch stops the exercise. Preserve the volume identities across recovery.
-- Use synthetic event IDs `evt_chaos_<run ID>_0` through `evt_chaos_<run ID>_999`. Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.
+- The launcher creates a fresh Compose project and disposable credentials, then seeds a Stripe connection and one internal fake receiver. It sends 1,000 synthetic events and respects bounded `429` retries and `Retry-After`. The run verifies delivery progress, interrupts the worker with `SIGKILL`, sends events while it is down, starts the same container and waits for new deliveries. It then interrupts MongoDB, probes ingress during the outage, starts the same MongoDB container and waits for replica-set health before resuming emission.
+- Leave the services under the launcher's control during the run. It checks the startup identities, labels, network, mounts and MongoDB volume consumers before fault injection and recovery. Recreating a resource changes its identity and can leave a replacement in place with incomplete cleanup.
+- The launcher removes verified containers, the internal network and disposable MongoDB volumes after completion, failure, or INT, TERM or HUP. An incomplete cleanup returns an error. SIGKILL of the launcher, a host outage or an unresponsive Docker daemon can interrupt cleanup. Use the reported project and the original daemon to investigate.
+- Use synthetic event IDs `evt_<run ID>0000` through `evt_<run ID>0999` (a fixed four-digit index). Record the subscribed endpoint IDs separately. Observe the worker exit and the MongoDB outage on distinct targets. Record the actual intervals on a shared UTC clock. The report requires at least one second of MongoDB unavailability.
+- The current emitter produces four distinct capture IDs for each of 250 payment IDs, each capture worth 400 USD minor units. The Stripe adapter retains each capture ID and the projector sums the four distinct captures: 1,600 per payment and 400,000 across the run. The offline test in `tests/chaos-report.test.ts` derives these amounts from the emitted bodies through the real adapter and projector. This expectation applies to this emitter, not to earlier exercise runs.
 
 ## Validate the evidence
 
-Collect two original JSON files. The delivery report contains events, persisted deliveries and lease tokens, attempts with start and finish times, and the receiver's timestamped receipts. The observations file contains the commit, run ID, exercise bounds, effective attempt budget, and each fault target's full ID, unavailability and recovery times. Include the effective `deliveryTimeoutMs` when it differs from the verifier's default.
+The launcher prints the directory holding `report.json`, `observations.json`, `summary.json` and `SHA256SUMS` after it verifies the collected evidence. The report holds persisted events, deliveries, lease tokens, attempt times and receipts for signature-verified deliveries retrieved over loopback inside the fake receiver. The observations include the full checkout SHA, run ID, attempt budget and the outage and recovery times for both original targets. The summary includes counts, repeated receipts, projected payments and captured minor units. A missing receipt, failed collection, unverified recovery or wrong total returns a nonzero exit code.
 
 Compare the captured files with the [report verifier](report.ts). Pass the actual paths, commit, run ID and one argument per endpoint in the expected set.
 

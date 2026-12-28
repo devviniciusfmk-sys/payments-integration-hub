@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run the isolated chaos exercise with `npm run chaos` and export verified delivery and payment evidence.
+
 - Document the running hub, the synthetic delivery demo and how to verify recovery.
 - Reconcile payment projections against a local gateway snapshot and retain discrepancy history.
 - Add an isolated benchmark runner and a source check for reported scaling figures.

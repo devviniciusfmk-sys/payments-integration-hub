@@ -1,5 +1,13 @@
+import { type Db, Long } from "mongodb";
 import { expect, test } from "vitest";
+import { verifyCollectedEvidence } from "../scripts/chaos/collect-totals.ts";
+import { emitEvents } from "../scripts/chaos/emitter.ts";
 import { verifyReport } from "../scripts/chaos/report.ts";
+import {
+  type ProjectableEvent,
+  projectPayment,
+} from "../src/domain/project.ts";
+import { stripe } from "../src/providers/stripe/index.ts";
 
 const sha = "a".repeat(40);
 const run = "run123";
@@ -21,7 +29,7 @@ function observations() {
 function fixture() {
   const events = Array.from(
     { length: 1000 },
-    (_, i) => `evt_chaos_${run}_${i}`,
+    (_, i) => `evt_${run}${String(i).padStart(4, "0")}`,
   );
   const deliveries = events.map((eventId) => ({
     eventId,
@@ -44,6 +52,90 @@ function fixture() {
   }));
   return { events, deliveries, receipts, attempts, sha, runId: run };
 }
+test("complete evidence rejects bad collected totals despite valid deliveries", async () => {
+  const runId = "a".repeat(24);
+  const report = fixture();
+  report.runId = runId;
+  report.events = report.events.map((id) => id.replace(run, runId));
+  report.deliveries = report.deliveries.map((row) => ({
+    ...row,
+    eventId: row.eventId.replace(run, runId),
+  }));
+  const evidence = { ...observations(), runId };
+  const env = {
+    NODE_ENV: "test",
+    CHAOS_ENABLED: "1",
+    COMPOSE_PROJECT_NAME: `hubchaos-${runId}`,
+    MONGODB_URI: "mongodb://mongo:27017/?replicaSet=rs0",
+    MONGODB_DB: "hub_chaos",
+  };
+  const groups = new Map<string, ProjectableEvent[]>();
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  await emitEvents({
+    runId,
+    secret: "x".repeat(32),
+    now: () => now,
+    sleep: async () => {},
+    request: async (_url, init) => {
+      const event = stripe.normalize({
+        provider: "stripe",
+        body: Buffer.from(String(init?.body)),
+        receivedAt: new Date(now),
+      })[0];
+      const group = groups.get(event.paymentRef) ?? [];
+      group.push({ ...event, tenantId: "demo-tenant" });
+      groups.set(event.paymentRef, group);
+      return new Response(null, { status: 200 });
+    },
+  });
+  expect(groups.size).toBe(250);
+  const rows = [...groups.values()].map((events) => {
+    expect(events).toHaveLength(4);
+    expect(new Set(events.map((event) => event.data?.captureRef)).size).toBe(4);
+    const projection = projectPayment(events);
+    return {
+      paymentRef: projection.paymentRef,
+      currency: projection.currency,
+      capturedMinor: Long.fromString(projection.capturedMinor.toString()),
+    };
+  });
+  const db = {
+    databaseName: "hub_chaos",
+    collection: () => ({
+      find: () => ({ limit: () => ({ toArray: async () => rows }) }),
+    }),
+  } as unknown as Db;
+  const verify = () =>
+    verifyCollectedEvidence(db, env, runId, sha, ["dest"], report, evidence);
+  await expect(verify()).resolves.toMatchObject({
+    events: 1000,
+    payments: 250,
+    capturedMinor: "400000",
+  });
+  const receipt = report.receipts.pop();
+  await expect(verify()).rejects.toThrow();
+  if (!receipt) throw new Error("missing fixture receipt");
+  report.receipts.push(receipt);
+  const mongo = evidence.mongoUnavailable;
+  evidence.mongoUnavailable = { ...mongo, healthyAt: mongo.unavailableAt };
+  await expect(verify()).rejects.toThrow();
+  evidence.mongoUnavailable = mongo;
+  const first = rows[0];
+  rows[0] = rows[1];
+  await expect(verify()).rejects.toThrow();
+  rows[0] = { ...first, capturedMinor: Long.fromNumber(1599) };
+  await expect(verify()).rejects.toThrow();
+});
+test("event IDs follow Stripe format and distinguish runs and indices", () => {
+  const ids = ["run123", "run1230"].flatMap((runId) =>
+    Array.from(
+      { length: 1000 },
+      (_, i) => `evt_${runId}${String(i).padStart(4, "0")}`,
+    ),
+  );
+  expect(new Set(ids).size).toBe(2000);
+  expect(ids.every((id) => /^evt_[A-Za-z0-9]{8,}$/.test(id))).toBe(true);
+});
 test("counts repeated HTTP receipts separately", () => {
   const r = fixture();
   r.receipts.push({ ...r.receipts[0] });

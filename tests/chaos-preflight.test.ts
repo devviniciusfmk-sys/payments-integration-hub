@@ -67,6 +67,47 @@ function verify(raw: unknown, evidence: unknown = volumes()) {
 }
 test("accepts owned limited Mongo", () =>
   expect(() => verify(fixture())).not.toThrow());
+
+test("worker requires its two independently verified read-only bind mounts", () => {
+  const raw = fixture();
+  raw.Config.Labels["com.docker.compose.service"] = "worker";
+  raw.Mounts = [
+    {
+      Type: "bind",
+      Name: "",
+      Source: "/approved/app",
+      Destination: "/app",
+      RW: false,
+    },
+    {
+      Type: "bind",
+      Name: "",
+      Source: "/approved/auth.json",
+      Destination: "/run/hub/auth.json",
+      RW: false,
+    },
+  ];
+  const paths = { app: "/approved/app", auth: "/approved/auth.json" };
+  const check = () =>
+    checkTarget(
+      project,
+      "run123",
+      "worker",
+      id,
+      raw,
+      undefined,
+      undefined,
+      paths,
+    );
+  expect(check).not.toThrow();
+  raw.Mounts[0].RW = true;
+  expect(check).toThrow();
+  raw.Mounts[0].RW = false;
+  raw.Mounts[1].Source = "/foreign/auth.json";
+  expect(check).toThrow();
+  raw.Mounts.pop();
+  expect(check).toThrow();
+});
 test.each(["NanoCpus", "Memory", "PidsLimit"] as const)(
   "requires effective %s",
   (key) => {

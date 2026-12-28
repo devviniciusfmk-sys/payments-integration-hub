@@ -29,15 +29,43 @@ class Lifecycle(unittest.TestCase):
         for relative in (
             "scripts/compose-run.mjs", "scripts/docker-run.mjs", "scripts/start-local.sh",
             "scripts/demo-mongo-socket.ts",
-            "scripts/chaos/run.sh", ".env.example", "docker-compose.chaos.yml", "docker-compose.local.yml",
+            "scripts/chaos/run-exercise.mjs", "scripts/chaos/preflight.ts",
+            "scripts/chaos/interrupt-worker.ts", "package.json", "scripts/chaos/run.sh", ".env.example", "docker-compose.chaos.yml", "docker-compose.local.yml",
         ):
             destination = self.checkout / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(SOURCE / relative, destination)
         (bin_path / "docker").symlink_to(Path(__file__).with_name("fake-docker.py").resolve())
         git = bin_path / "git"
-        git.write_text(f"#!/bin/sh\nprintf '%s\\n' '{SHA}'\n")
+        git.write_text(f"""#!/bin/sh
+case "$1" in
+  rev-parse) printf '%s\\n' '{SHA}' ;;
+  status) [ -z "$SIM_DIRTY" ] || printf '%s\\n' ' M package.json' ;;
+  *) exit 1 ;;
+esac
+""")
         git.chmod(0o755)
+        self.authored_exercise = (self.checkout / "scripts/chaos/run-exercise.mjs").read_text()
+        (self.checkout / "scripts/chaos/run-exercise.mjs").write_text("""
+import { spawn } from "node:child_process";
+export { chaosFixtures } from "./fixtures-for-test.mjs";
+export async function runExercise(_cycle, runId, _sha, signal) {
+  const [program, ...args] = JSON.parse(process.env.SIM_WORKLOAD);
+  const child = spawn(program, args, {
+    env: { ...process.env, CHAOS_RUN_ID: runId, COMPOSE_PROJECT_NAME: "hubchaos-" + runId,
+      DOCKER_HOST: "unix:///simulated.sock" },
+    stdio: "inherit",
+  });
+  signal.addEventListener("abort", () => child.kill("SIGTERM"), { once: true });
+  const code = await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+  if (code) throw new Error("simulated workload failed: " + code);
+  return { directory: "simulated", summary: {} };
+}
+""")
+        (self.checkout / "scripts/chaos/fixtures-for-test.mjs").write_text(self.authored_exercise)
         self.env = {
             **os.environ,
             "PATH": f"{bin_path}:{os.environ['PATH']}",
@@ -49,7 +77,7 @@ class Lifecycle(unittest.TestCase):
             "COMPOSE_PROJECT_NAME": "previous-project",
             "HUB_MONGO_SOCKET_DIR": str(self.root / "foreign-socket"),
         }
-        (self.checkout / "node_modules").mkdir()
+        (self.checkout / "node_modules").symlink_to(SOURCE / "node_modules", target_is_directory=True)
         (self.checkout / "scripts/fixtures.ts").write_text("""
 import { mkdirSync, writeFileSync } from "node:fs";
 mkdirSync("fixtures/secrets", { recursive: true });
@@ -94,13 +122,16 @@ setInterval(() => {}, 100);
         calls = self.root / "calls.jsonl"
         return [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
 
-    def invoke(self, mode="chaos", *command, sig=None, trigger=None):
+    def invoke(self, mode="chaos", *command, sig=None, trigger=None, actual=False):
         args = ["bash", str(self.checkout / ("scripts/chaos/run.sh" if mode == "chaos" else "scripts/start-local.sh"))]
-        if mode == "chaos":
-            args.extend(command or ["true"])
+        if actual:
+            (self.checkout / "scripts/chaos/run-exercise.mjs").write_text(self.authored_exercise)
+            args = ["npm", "run", "chaos", "--silent"]
+        env = {**self.env, "SIM_WORKLOAD": json.dumps(command or ["true"])}
+
         capture = self.root / "output.log"
         with capture.open("wb") as output:
-            proc = subprocess.Popen(args, env=self.env, stdout=output, stderr=subprocess.STDOUT)
+            proc = subprocess.Popen(args, cwd=self.checkout, env=env, stdout=output, stderr=subprocess.STDOUT)
             try:
                 if sig:
                     deadline = time.monotonic() + 12
@@ -109,7 +140,7 @@ setInterval(() => {}, 100);
                         self.assertLess(time.monotonic(), deadline, capture.read_text())
                         time.sleep(0.02)
                     proc.send_signal(sig)
-                code = proc.wait(timeout=15)
+                code = proc.wait(timeout=45)
             finally:
                 if proc.poll() is None:
                     proc.kill()
@@ -124,6 +155,76 @@ setInterval(() => {}, 100);
         launches = [call[1] for call in self.calls() if call[0] == "up"]
         self.assertEqual(len(set(launches)), 2)
         self.assertEqual(len([call for call in self.calls() if call[0] == "remove"]), 16)
+
+    def test_chaos_refuses_dirty_checkout_before_docker(self):
+        self.env["SIM_DIRTY"] = "1"
+        code, log = self.invoke(actual=True)
+        self.assertEqual(code, 1, log)
+        self.assertIn("clean Git checkout is required", log)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.state(), self.foreign)
+
+    def test_autonomous_chaos_recovers_and_verifies_collected_evidence(self):
+        self.settings(retry_429=True, no_network_while_stopped=True)
+        code, log = self.invoke(actual=True)
+        self.assertEqual(code, 0, log)
+        directory = Path(next(line.split(": ", 1)[1] for line in log.splitlines()
+                              if line.startswith("Private chaos evidence: ")))
+        report = json.loads((directory / "report.json").read_text())
+        observations = json.loads((directory / "observations.json").read_text())
+        summary = json.loads((directory / "summary.json").read_text())
+        self.assertEqual(summary, {"events": 1000, "deliveries": 1000, "repeatedReceipts": 0,
+                                   "payments": 250, "capturedMinor": "400000"})
+        self.assertEqual(len(report["receipts"]), 1000)
+        print("Autonomous simulation:", json.dumps(summary, sort_keys=True), flush=True)
+        self.assertEqual(observations["sha"], SHA)
+        self.assertEqual(report["runId"], observations["runId"])
+        calls = [call for call in self.calls() if call[0] in (
+            "seed", "emit", "progress", "kill", "start", "probe", "receipts", "verify", "retry-429",
+        )]
+        self.assertEqual([call[:2] for call in calls], [
+            ["seed", "api"], ["emit", "0"], ["retry-429", "0"], ["progress", "0"],
+            ["kill", "worker"], ["emit", "100"], ["start", "worker"], ["progress", "100"],
+            ["kill", "mongo"], ["probe", "200"], ["start", "mongo"], ["emit", "200"],
+            ["progress", "0"], ["receipts", "127.0.0.1"], ["verify", "api"],
+        ])
+        for service, key in (("worker", "workerExit"), ("mongo", "mongoUnavailable")):
+            [[_, _, stopped], [_, _, started]] = [call for call in calls if
+                                                   call[0] in ("kill", "start") and call[1] == service]
+            self.assertEqual(stopped, started)
+            self.assertEqual(observations[key]["targetId"], stopped)
+            self.assertLess(observations[key]["unavailableAt"], observations[key]["healthyAt"])
+        self.assertEqual(self.state(), self.foreign)
+
+    def test_autonomous_chaos_rejects_missing_recovery_and_evidence(self):
+        cases = (
+            ("no_worker_interruption", "worker interruption was not observed"),
+            ("no_mongo_interruption", "mongo interruption was not observed"),
+            ("no_worker_return", "worker did not return"),
+            ("no_mongo_return", "mongo did not return"),
+            ("receipt_overflow", "HTTP 507"),
+            ("collection_fail", "simulated collection failure"),
+            ("missing_receipt", "mismatched receipts"),
+            ("wrong_total", "incorrect payment total"),
+        )
+        for setting, expected in cases:
+            with self.subTest(setting=setting):
+                self.settings(**{setting: True})
+                code, log = self.invoke(actual=True)
+                self.assertEqual(code, 1, log)
+                self.assertIn(expected, log)
+                self.assertNotIn("Private chaos evidence:", log)
+                self.assertEqual(self.state(), self.foreign)
+
+    def test_autonomous_chaos_preserves_replacement_before_recovery(self):
+        self.settings(replace_mongo=True)
+        code, log = self.invoke(actual=True)
+        self.assertEqual(code, 1, log)
+        self.assertIn("Cleanup incomplete", log)
+        self.assertFalse(any(call[:2] == ["start", "mongo"] for call in self.calls()))
+        state = self.state()
+        self.assertEqual(state["container"].pop()["Id"], "e" * 64)
+        self.assertEqual(state, self.foreign)
 
     def test_rejects_all_collision_types(self):
         for kind in ("container", "network", "volume", "project"):
@@ -339,7 +440,9 @@ signal.pause()
 
     def test_workload_failure_preserves_exit_code_and_late_foreign_resource(self):
         self.settings(late_foreign=True)
-        self.assertEqual(self.invoke("chaos", "bash", "-c", "exit 21")[0], 21)
+        code, log = self.invoke("chaos", "bash", "-c", "exit 21")
+        self.assertEqual(code, 1, log)
+        self.assertIn("simulated workload failed: 21", log)
         after = self.state()
         self.assertEqual(after["container"].pop()["Name"], "/third-party-new-1")
         self.assertEqual(after, self.foreign)
