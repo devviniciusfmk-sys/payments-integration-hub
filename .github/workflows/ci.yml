@@ -1,0 +1,190 @@
+name: Node and MongoDB CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install Docker Compose
+        env:
+          COMPOSE_VERSION: "5.8.1"
+          COMPOSE_SHA256: cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/docker-compose"
+          curl -fsSL --retry 3 "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64" -o "$plugin"
+          echo "$COMPOSE_SHA256  $plugin" | sha256sum --check -
+          install -Dm755 "$plugin" "${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins/docker-compose"
+          docker compose version
+          test "$(docker compose version --short)" = "$COMPOSE_VERSION"
+      - run: npm ci
+      - run: npm run ci:local
+
+      - name: Start disposable replica set and wait for a writable primary
+        run: |
+          image=docker.io/library/mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3
+          mongo=$(docker run -d --publish 127.0.0.1:27017:27017 "$image" mongod --replSet rs0 --bind_ip_all)
+          echo "CI_MONGO_ID=$mongo" >> "$GITHUB_ENV"
+          # Run readiness probes from the same network endpoint as the tests.
+          node --input-type=module <<'JS'
+          import { MongoClient } from 'mongodb';
+          import { setTimeout as sleep } from 'node:timers/promises';
+          const client = new MongoClient('mongodb://127.0.0.1:27017/?directConnection=true', {
+            serverSelectionTimeoutMS: 60000,
+            socketTimeoutMS: 15000
+          });
+          try {
+            const admin = client.db('admin');
+            await admin.command({ ping: 1 });
+            await admin.command({ replSetInitiate: {
+              _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }]
+            } });
+            const deadline = Date.now() + 60000;
+            for (;;) {
+              const hello = await admin.command({ hello: 1 });
+              if (hello.setName === 'rs0' && hello.isWritablePrimary === true) break;
+              if (Date.now() >= deadline) throw Error('rs0 has no writable primary');
+              await sleep(1000);
+            }
+          } finally {
+            await client.close();
+          }
+          JS
+          uri='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'
+          for key in MONGODB_URI GRAPHQL_TEST_MONGO_URI INGRESS_TEST_MONGO_URI H_TEST_MONGO_URI; do
+            echo "$key=$uri" >> "$GITHUB_ENV"
+          done
+          echo 'WORKER_TEST_URI=mongodb://127.0.0.1:27017/worker_ci?replicaSet=rs0&directConnection=true' >> "$GITHUB_ENV"
+
+      - name: GraphQL integration entry point
+        run: npm run test:graphql:mongo
+
+      - name: Require every MongoDB and Compose configuration case
+        run: |
+          files=(
+            tests/chaos-compose.test.ts
+            tests/graphql-mongo.test.ts
+            tests/graphql-operations-mongo.test.ts
+            tests/integration/explain.test.ts
+            tests/integration/payments-concurrency.test.ts
+            tests/integration/projection-hook.test.ts
+            tests/integration/unsupported.test.ts
+            tests/property/convergence.test.ts
+            tests/security/crypto.test.ts
+          )
+          report="$RUNNER_TEMP/mongo-vitest.json"
+          ./node_modules/.bin/vitest run "${files[@]}" --reporter=json --outputFile="$report"
+          python3 - "$report" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          expected = {
+              'tests/chaos-compose.test.ts': [
+                  'chaos compose config has no published port',
+                  'receiver script survives compose rendering for absent, empty and valid values',
+                  'chaos entry refuses an unapproved project before launching an entry',
+                  'compose requires the SHA and labels each resource without changing its project',
+              ],
+              'tests/graphql-mongo.test.ts': [
+                  'root IDs hide other tenants, missing documents and invalid formats with the same response',
+                  'event windows are half-open and a one-sided cursor retains its signed upper bound',
+                  'raw payload bytes, expiry, metadata and scope remain distinct',
+                  'endpoint health shares exact p95 and isolates the server-clock interval',
+                  'N1/N2: real HTTP batches twenty event trees and rejects the literal query before database reads',
+                  'migration 0400 upgrades an existing 0001 database and can run twice',
+                  'delivery and discrepancy connections keep their index order on Mongo',
+                  'DEAD M1–M5 uses the transition time, a half-open window and both scope keys',
+              ],
+              'tests/graphql-operations-mongo.test.ts': [
+                  'concurrent creation and rotation disclose each signing key only once',
+                  'M6 pause and resume leave DEAD untouched, retry preserves the original ID and lease history',
+                  'replay previews original deliveries, deduplicates requests and never copies another tenant',
+                  'replay accepts a preview at 10,000 originals and refuses 10,001 without enqueuing',
+                  'SLO CLI agrees with GraphQL p95, then exits 1 when the local ERP goes offline',
+                  'SSE filters tenant and endpoint and resumes 400 changes after a server restart',
+              ],
+              'tests/integration/explain.test.ts': [
+                  'by_payment_k serves canonical K sort (with connectionId) and limit(201) via IXSCAN and no SORT',
+              ],
+              'tests/integration/payments-concurrency.test.ts': [
+                  'F15: 20 distinct events on a brand-new payment -> 20 accepted, 0 duplicate, 1 payment',
+                  '20 copies of the same event -> 1 accepted, 19 duplicate',
+                  '50 parallel events on one payment match reference model and reproject cleanly',
+                  'D-S1: mixed Adyen batch [new1, old, new2] persists new1/new2 without loss and replays idempotently',
+                  'D-S2: applyGatewayEvents refuses out-of-range BSON Long amounts before writing',
+              ],
+              'tests/integration/projection-hook.test.ts': [
+                  'projects payment inside caller transaction and rolls back together on error',
+              ],
+              'tests/integration/unsupported.test.ts': [
+                  'validator rejects provider.unsupported in endpoints.eventTypes and runtime skips even legacy DB row',
+              ],
+              'tests/property/convergence.test.ts': [
+                  'MongoDB replica set converges across 100 runs (20 parallel)',
+              ],
+              'tests/security/crypto.test.ts': [
+                  'rotation CLI twice leaves all secrets readable, with no plaintext in Mongo or command output',
+              ],
+          }
+          results = json.loads(Path(sys.argv[1]).read_text())["testResults"]
+          seen = set()
+          for suite in results:
+              path = Path(suite["name"]).relative_to(Path.cwd()).as_posix()
+              cases = suite["assertionResults"]
+              if suite["status"] != "passed" or any(c["status"] != "passed" for c in cases):
+                  sys.exit(f"Failed or skipped case in {path}")
+              missing = set(expected[path]) - {case["title"] for case in cases}
+              if missing:
+                  sys.exit(f"Missing cases in {path}: {sorted(missing)}")
+              for title in expected[path]:
+                  print(f"PASS {path} :: {title}")
+              seen.add(path)
+          if seen != set(expected):
+              sys.exit(f"Missing suites: {sorted(set(expected) - seen)}")
+          PY
+
+      - name: Verify Stripe, Adyen and PayPal ingress
+        run: |
+          npm run test:ingress:mongo | tee "$RUNNER_TEMP/stripe.log"
+          grep -F '"eventsBeforeAuditOnly":100,"deliveries":200' "$RUNNER_TEMP/stripe.log"
+          npm run test:adyen:mongo | tee "$RUNNER_TEMP/adyen.log"
+          grep '^Adyen HTTP and MongoDB passed ' "$RUNNER_TEMP/adyen.log"
+          node tests/ingress/paypal-mongo.ts | tee "$RUNNER_TEMP/paypal.log"
+          grep '^PayPal local ingress passed ' "$RUNNER_TEMP/paypal.log"
+
+      - name: Verify worker, reconciliation and webhook handoff
+        env:
+          NODE_OPTIONS: --test-reporter=tap
+        run: |
+          check_suite() {
+            local suite=$1 minimum=$2 log="$RUNNER_TEMP/$1.tap"
+            npm run "test:$suite:mongo" | tee "$log"
+            grep -Fx '# skipped 0' "$log"
+            grep -Fx '# todo 0' "$log"
+            awk -v min="$minimum" '$1 == "#" && $2 == "pass" && $3 >= min { ok=1 } END { exit !ok }' "$log"
+          }
+          check_suite worker 13
+          check_suite reconciliation 17
+          check_suite handoff 1
+          grep -E '^ok [0-9]+ - signed webhook queues an original per endpoint and B delivers each one exactly once$' "$RUNNER_TEMP/handoff.tap"
+
+      - name: Remove disposable database
+        if: ${{ always() && env.CI_MONGO_ID != '' }}
+        run: docker rm -fv "$CI_MONGO_ID"

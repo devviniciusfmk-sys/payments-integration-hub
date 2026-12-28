@@ -1,0 +1,94 @@
+{
+  "sha": "52d4a7f7175c8d3b062e077a26c29189f366c315",
+  "startedAt": "2026-12-28T17:22:18.752Z",
+  "elapsedMs": 3238,
+  "command": "BENCH_REQUESTS=600 BENCH_CONCURRENCY=150 BENCH_MONGO_CONTAINER=<container> BENCH_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true' npm run bench",
+  "machine": {
+    "platform": "linux",
+    "architecture": "x64",
+    "osRelease": "6.18.44-fc-v5796",
+    "cpuModel": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "availableLogicalCpus": 4,
+    "hostMemoryBytes": 16868573184,
+    "nodeVersion": "v24.24.0",
+    "mongoContainerImage": "sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3",
+    "mongoCpuLimitCores": null,
+    "mongoMemoryLimitBytes": null,
+    "mongoVersion": "8.2.12"
+  },
+  "workload": {
+    "requests": 600,
+    "uniqueEvents": 200,
+    "endpointCount": 2,
+    "workers": 8,
+    "concurrency": 150
+  },
+  "ingress": {
+    "elapsedMs": 1619.890832,
+    "requestsPerSecond": 370.39533044286037,
+    "latencyP95Ms": 1520.31245,
+    "endToEndP95Ms": 1570.955638,
+    "clientQueueP95Ms": 1376.0176820000001,
+    "acceptedP95Ms": 560.479378,
+    "duplicateP95Ms": 1537.050917,
+    "databaseCommandP95Ms": 26,
+    "databaseCommands": 2814,
+    "accepted": 200,
+    "duplicate": 400,
+    "events": 200,
+    "queued": 400,
+    "mongo": {
+      "sampleElapsedMs": 1629.3817829999998,
+      "cpuSeconds": 0.89,
+      "cpuPercentOfOneCore": 54.62194368966994,
+      "opcounters": {
+        "insert": 1207,
+        "query": 1272,
+        "update": 0,
+        "delete": 0,
+        "getmore": 0,
+        "command": 661
+      }
+    }
+  },
+  "deliveries": {
+    "elapsedMs": 1287.703246,
+    "succeeded": 400,
+    "deliveriesPerSecond": 310.6305752063003,
+    "claimP95Ms": 9.784489000000121,
+    "mongo": {
+      "sampleElapsedMs": 1293.8072310000002,
+      "cpuSeconds": 1.17,
+      "cpuPercentOfOneCore": 90.43078226543007,
+      "opcounters": {
+        "insert": 400,
+        "query": 1200,
+        "update": 400,
+        "delete": 0,
+        "getmore": 0,
+        "command": 1601
+      }
+    }
+  },
+  "reconciliation": {
+    "elapsedMs": 16.210195999999996,
+    "scanned": 200,
+    "opened": 1,
+    "transactionMs": 11.375626000000011,
+    "transactionLimitMs": 10000,
+    "withinTransactionLimit": true,
+    "mongo": {
+      "sampleElapsedMs": 22.114328999999998,
+      "cpuSeconds": 0.01,
+      "cpuPercentOfOneCore": 45.2195497317599,
+      "opcounters": {
+        "insert": 1,
+        "query": 5,
+        "update": 1,
+        "delete": 0,
+        "getmore": 1,
+        "command": 2
+      }
+    }
+  }
+}

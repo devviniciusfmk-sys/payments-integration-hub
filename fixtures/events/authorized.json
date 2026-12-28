@@ -1,0 +1,13 @@
+{
+  "type": "payment.authorized",
+  "provider": "stripe",
+  "providerType": "fixture.authorized",
+  "typeRank": 10,
+  "paymentRef": "pay_fixture_1",
+  "externalId": "evt_fixture_1",
+  "occurredAt": "2026-12-26T16:00:00.000Z",
+  "data": {
+    "amountMinor": "1000",
+    "currency": "USD"
+  }
+}

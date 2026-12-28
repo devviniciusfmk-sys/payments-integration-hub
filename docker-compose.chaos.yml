@@ -1,0 +1,166 @@
+services:
+  mongo:
+    profiles: ["chaos"]
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+    cpus: 1.0
+    mem_limit: 1g
+    pids_limit: 256
+    image: docker.io/library/mongo:8.2@sha256:e0ce8c35124d4a9f9785532d1f268f39e9728ffa1cb38f46fa482436424c4bd3
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    hostname: rs0
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+      - ./docker/mongo-healthcheck.js:/healthcheck.js:ro
+    networks:
+      chaosnet:
+        aliases:
+          - rs0
+          - mongo
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--file", "/healthcheck.js"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+  migrate:
+    profiles: ["chaos"]
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+    image: docker.io/library/node:24@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+    working_dir: /app
+    command: ["node", "--experimental-strip-types", "scripts/chaos-entry.ts", "src/db/migrate.ts"]
+    environment:
+      NODE_ENV: test
+      CHAOS_ENABLED: "1"
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-}
+      ALLOW_PRIVATE_DESTINATIONS: "true"
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGODB_DB: hub_chaos
+      ENCRYPTION_KEYS:
+      ENCRYPTION_ACTIVE_KEY:
+    depends_on:
+      mongo:
+        condition: service_healthy
+    cpus: 0.5
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    volumes: ["./:/app:ro"]
+    networks: [chaosnet]
+  api:
+    profiles: ["chaos"]
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+    image: docker.io/library/node:24@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+    working_dir: /app
+    command: ["node", "--experimental-strip-types", "scripts/chaos-entry.ts", "src/main.ts"]
+    environment:
+      NODE_ENV: test
+      CHAOS_ENABLED: "1"
+      CHAOS_SHA: ${CHAOS_SHA:?CHAOS_SHA is required}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-}
+      CURSOR_HMAC_SECRET:
+      HOST: 0.0.0.0
+      ALLOW_PRIVATE_DESTINATIONS: "true"
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGODB_DB: hub_chaos
+      AUTH_TOKENS_FILE: /run/hub/auth.json
+      STRIPE_FIXTURE_SECRET:
+      FAKE_RECEIVER_SECRET:
+      ADYEN_FIXTURE_HMAC_KEY:
+      ENCRYPTION_KEYS:
+      ENCRYPTION_ACTIVE_KEY:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cpus: 0.5
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    volumes:
+      - ./:/app:ro
+      - type: bind
+        source: ${CHAOS_AUTH_TOKENS_FILE:-/nonexistent/hub-auth.json}
+        target: /run/hub/auth.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [chaosnet]
+  worker:
+    profiles: ["chaos"]
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+    image: docker.io/library/node:24@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+    working_dir: /app
+    command: ["node", "--experimental-strip-types", "scripts/chaos-entry.ts", "src/worker/main.ts"]
+    environment:
+      NODE_ENV: test
+      CHAOS_ENABLED: "1"
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-}
+      ALLOW_PRIVATE_DESTINATIONS: "true"
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      MONGODB_DB: hub_chaos
+      AUTH_TOKENS_FILE: /run/hub/auth.json
+      ENCRYPTION_KEYS:
+      ENCRYPTION_ACTIVE_KEY:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    cpus: 0.5
+    mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    volumes:
+      - ./:/app:ro
+      - type: bind
+        source: ${CHAOS_AUTH_TOKENS_FILE:-/nonexistent/hub-auth.json}
+        target: /run/hub/auth.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [chaosnet]
+  fake-receiver:
+    profiles: ["chaos"]
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+    image: docker.io/library/node:24@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f
+    working_dir: /app
+    command: ["node", "--experimental-strip-types", "src/simulators/serve.ts"]
+    environment:
+      NODE_ENV: test
+      ALLOW_PRIVATE_DESTINATIONS: "true"
+      FAKE_RECEIVER_SECRET:
+      FAKE_RECEIVER_SCRIPT:
+      CHAOS_ENABLED: "1"
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-}
+      MONGODB_URI: mongodb://mongo:27017/?replicaSet=rs0
+      CHAOS_RECEIPT_EXPORT: "1"
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+    read_only: true
+    volumes:
+      - ./:/app:ro
+    networks: [chaosnet]
+volumes:
+  mongo-data:
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+  mongo-config:
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}
+networks:
+  chaosnet:
+    internal: true
+    labels:
+      hub.chaos: "1"
+      hub.sha: ${CHAOS_SHA:?CHAOS_SHA is required}

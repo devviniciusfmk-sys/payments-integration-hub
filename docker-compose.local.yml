@@ -1,0 +1,22 @@
+services:
+  mongo:
+    # Local demo only. The launcher must supply its non-root UID/GID and
+    # create the socket directory with the same owner and mode 0700.
+    user: "${HUB_MONGO_UID:?HUB_MONGO_UID is required}:${HUB_MONGO_GID:?HUB_MONGO_GID is required}"
+    tmpfs:
+      - /data/db:uid=${HUB_MONGO_UID},gid=${HUB_MONGO_GID},mode=0700
+      - /data/configdb:uid=${HUB_MONGO_UID},gid=${HUB_MONGO_GID},mode=0700
+    command: ["mongod", "--replSet", "rs0", "--bind_ip", "127.0.0.1", "--unixSocketPrefix", "/hub-socket", "--filePermissions", "0700"]
+    volumes: !override
+      - type: bind
+        source: ${HUB_MONGO_SOCKET_DIR:?HUB_MONGO_SOCKET_DIR is required}
+        target: /hub-socket
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: !override
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - 'try { rs.status(); } catch (e) { rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]}); } const h=db.hello(); quit(h.setName==="rs0" && h.isWritablePrimary ? 0 : 1);'

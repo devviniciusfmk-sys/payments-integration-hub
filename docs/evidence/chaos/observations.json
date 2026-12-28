@@ -1,0 +1,18 @@
+{
+  "sha": "52d4a7f7175c8d3b062e077a26c29189f366c315",
+  "runId": "9dc58e00028c1e83446ac94c",
+  "startedAt": "2026-12-28T17:20:06.201Z",
+  "completedAt": "2026-12-28T17:20:51.232Z",
+  "workerExit": {
+    "targetId": "716eaf5b1c40c776a77202dcac32d61b40db3b3a637849d0c30d12c6f3f5f444",
+    "unavailableAt": "2026-12-28T17:20:12.617Z",
+    "healthyAt": "2026-12-28T17:20:17.930Z"
+  },
+  "mongoUnavailable": {
+    "targetId": "bb9e2b0e1a7e5692efc100a42c2d3a317f6e42864a24b0386063ee683a3a7274",
+    "unavailableAt": "2026-12-28T17:20:18.330Z",
+    "healthyAt": "2026-12-28T17:20:28.239Z"
+  },
+  "maxAttempts": 8,
+  "deliveryTimeoutMs": 10000
+}

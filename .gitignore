@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 fixtures/secrets/
+fixtures/auth.local.json
 
 # node
 node_modules/
@@ -17,3 +18,9 @@ chaos-report.json
 .DS_Store
 .idea/
 .vscode/
+
+# Local launcher session descriptor
+.hub-demo-session.json
+
+# Local benchmark output
+/bench/results/

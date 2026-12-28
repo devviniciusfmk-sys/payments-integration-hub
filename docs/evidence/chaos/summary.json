@@ -1,0 +1,7 @@
+{
+  "events": 1000,
+  "deliveries": 1000,
+  "repeatedReceipts": 1,
+  "payments": 250,
+  "capturedMinor": "400000"
+}
