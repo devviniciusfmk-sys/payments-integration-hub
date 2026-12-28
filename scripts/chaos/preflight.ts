@@ -10,6 +10,7 @@ export function checkTarget(
   raw: unknown,
   approvedHealthcheck?: string,
   volumeEvidence?: unknown,
+  workerSources?: { app: string; auth: string },
 ) {
   const target = z
     .object({
@@ -85,6 +86,18 @@ export function checkTarget(
   if (new Set(volumes.map((v) => v.inspect.Mountpoint)).size !== volumes.length)
     throw new Error("shared volume mountpoint");
   let healthchecks = 0;
+  const workerMounts = new Map<string, string>();
+  if (service === "worker") {
+    if (
+      !workerSources ||
+      !isAbsolute(workerSources.app) ||
+      !isAbsolute(workerSources.auth) ||
+      workerSources.app === workerSources.auth
+    )
+      throw new Error("worker mount sources not verified");
+    workerMounts.set("/app", workerSources.app);
+    workerMounts.set("/run/hub/auth.json", workerSources.auth);
+  }
   for (const mount of target.Mounts) {
     if (
       service === "mongo" &&
@@ -106,6 +119,13 @@ export function checkTarget(
         throw new Error("unexpected volume identity");
       remaining.delete(mount.Destination);
     } else if (
+      service === "worker" &&
+      mount.Type === "bind" &&
+      !mount.RW &&
+      workerMounts.get(mount.Destination) === mount.Source
+    ) {
+      workerMounts.delete(mount.Destination);
+    } else if (
       service === "mongo" &&
       approvedHealthcheck &&
       isAbsolute(approvedHealthcheck) &&
@@ -121,6 +141,7 @@ export function checkTarget(
   }
   if (
     (service === "mongo" && remaining.size !== 0) ||
+    (service === "worker" && workerMounts.size !== 0) ||
     healthchecks !==
       Number(service === "mongo" && approvedHealthcheck !== undefined)
   )
