@@ -23,7 +23,14 @@ In the five bursts, each batch contained 200 unique webhooks and 400 duplicates.
 
 ## Run the demo
 
-Open the GraphiQL link printed by `npm run demo` (default [localhost](http://127.0.0.1:3000/graphql)). Paste the printed query and set the Authorization header to Bearer followed by the token from the file named by the launcher. Run the query to inspect a refund that arrived before its capture.
+`npm run demo` checks that the hub accepts three events and returns the original event ID for a duplicate. It uses GraphQL to verify that a refund received before capture stays pending until the capture arrives. Look for these lines in the terminal:
+
+```text
+3 events accepted. The duplicate returned the original event ID.
+Refund before capture: PENDING with 250 awaiting capture.
+```
+
+Open the printed [GraphiQL link](http://127.0.0.1:3000/graphql) and paste the query shown below the results. Set the `Authorization` header to `Bearer` followed by a space and the token from the file named by the launcher. Run the query to compare the captured and partially refunded payments.
 
 ## Stop locally
 
