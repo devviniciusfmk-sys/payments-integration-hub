@@ -5,6 +5,7 @@ import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
+import { chaosFixtures, runExercise } from "./chaos/run-exercise.mjs";
 import { composeRun, launch } from "./compose-run.mjs";
 import { demoMongoUri, prepareDemoMongoSocket } from "./demo-mongo-socket.ts";
 
@@ -21,6 +22,7 @@ let runDir;
 let cycle;
 let socket;
 let attempted = false;
+const stopChaos = new AbortController();
 
 function stopChildren(signal) {
   for (const pid of active) {
@@ -41,6 +43,7 @@ function terminateChildren(signal) {
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
     shutdown ??= signal;
+    stopChaos.abort(new Error("Chaos exercise interrupted"));
     // A closed terminal uses the same graceful shutdown as SIGTERM.
     terminateChildren(signal === "SIGHUP" ? "SIGTERM" : signal);
   });
@@ -100,11 +103,8 @@ async function demo(path, uri) {
 }
 
 async function main() {
-  if (
-    (!local && mode !== "chaos") ||
-    (local ? workload.length : !workload[0])
-  ) {
-    throw new Error("Use start-local.sh or chaos/run.sh COMMAND [ARG ...]");
+  if ((!local && mode !== "chaos") || workload.length) {
+    throw new Error("Use start-local.sh or npm run chaos without arguments");
   }
   if (!existsSync("node_modules"))
     throw new Error("Install the dependencies before starting a run");
@@ -115,14 +115,28 @@ async function main() {
   const sha = git.stdout?.trim();
   if (git.status !== 0 || !/^[0-9a-f]{40}$/.test(sha ?? ""))
     throw new Error("A checked-out Git commit is required");
+  if (!local) {
+    const clean = spawnSync(
+      "git",
+      ["status", "--porcelain", "--untracked-files=normal"],
+      {
+        encoding: "utf8",
+      },
+    );
+    if (clean.status !== 0 || clean.stdout?.trim())
+      throw new Error("A clean Git checkout is required for chaos evidence");
+  }
   const run = randomBytes(12).toString("hex");
   const project = `hubchaos-${run}`;
   if (local) socket = prepareDemoMongoSocket();
+  else runDir = mkdtempSync(join(tmpdir(), "hub-chaos-fixture."));
   cycle = await composeRun({
     repo: repo.replace(/\/$/, ""),
     project,
     sha,
     socket,
+    fixtureEnv: local ? undefined : chaosFixtures(runDir),
+    signal: stopChaos.signal,
   });
   if (shutdown) return 1;
 
@@ -133,12 +147,15 @@ async function main() {
   if (shutdown) return 1;
 
   if (socket) return demo(socket.path, demoMongoUri(socket.path));
-  const [command, ...args] = workload;
-  return status(
-    await running(command, args, {
-      env: { ...cycle.env, CHAOS_RUN_ID: run },
-    }),
+  const { directory, summary } = await runExercise(
+    cycle,
+    run,
+    sha,
+    stopChaos.signal,
   );
+  console.log(JSON.stringify({ sha, runId: run, ...summary }));
+  console.log(`Private chaos evidence: ${directory}`);
+  return 0;
 }
 
 let code = 1;
@@ -163,9 +180,7 @@ try {
   try {
     if (runDir) rmSync(runDir, { recursive: true });
   } catch {
-    console.error(
-      "The private demo credentials directory could not be cleaned",
-    );
+    console.error("The private fixture directory could not be cleaned");
     code ||= 1;
   }
   clearTimeout(forceStop);
