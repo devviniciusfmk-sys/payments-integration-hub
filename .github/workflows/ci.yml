@@ -171,6 +171,7 @@ jobs:
           check_suite worker 13
           check_suite reconciliation 17
           check_suite handoff 1
+          grep -E '^ok [0-9]+ - signed webhook queues an original per endpoint and B delivers each one exactly once$' "$RUNNER_TEMP/handoff.tap"
 
       - name: Remove disposable database
         if: ${{ always() && env.CI_MONGO_ID != '' }}
