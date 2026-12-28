@@ -1,6 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,9 +60,10 @@ function status({ code, signal }) {
   return code ?? (signal ? 128 + constants.signals[signal] : 1);
 }
 
-function running(command, args, options = {}) {
+function running(command, args, options = {}, onSpawn) {
   const { child, done } = launch(command, args, options);
   if (child.pid) active.add(child.pid);
+  onSpawn?.(child);
   return done.finally(() => active.delete(child.pid));
 }
 
@@ -78,27 +86,64 @@ async function demo(path, uri) {
     ...parseEnv(readFileSync(join(runDir, ".env.test.local"), "utf8")),
     AUTH_TOKENS_FILE: join(runDir, "fixtures/auth.local.json"),
     MONGODB_URI: uri,
+    PORT: process.env.HUB_DEMO_PORT ?? "3000",
     GRAPHQL_INTROSPECTION: "true",
   };
   const runApp = (entry) => running(process.execPath, [entry], { env: appEnv });
   const migration = await runApp("src/db/migrate.ts");
   if (shutdown || status(migration)) return status(migration);
 
-  console.log(
-    `GraphiQL Bearer token file: ${join(runDir, "fixtures/secrets/local-token")}`,
+  let sessionFile;
+  const ready = Promise.withResolvers();
+  const api = running(
+    process.execPath,
+    ["src/main.ts"],
+    { env: appEnv, stdio: ["ignore", "inherit", "inherit", "ipc"] },
+    (child) =>
+      child.once("message", (message) => {
+        if (message === "hub-ready") ready.resolve();
+      }),
   );
-  console.log(
-    `Demo command: H_TEST_MONGO_SOCKET=${path} npm run test:handoff:mongo`,
-  );
-  const apps = [runApp("src/main.ts"), runApp("src/worker/main.ts")];
+  const apps = [api, runApp("src/worker/main.ts")];
   const results = Promise.allSettled(apps);
   try {
-    const first = status(await Promise.race(apps));
-    // Both processes are expected to stay up until the launcher is stopped.
-    return first || 1;
+    // Only advertise this port after our API has successfully bound it.
+    const exited = Promise.race(apps).then((result) => status(result) || 1);
+    const earlyExit = await Promise.race([ready.promise, exited]);
+    if (earlyExit !== undefined) return earlyExit;
+    const descriptor = join(repo, ".hub-demo-session.json");
+    try {
+      writeFileSync(
+        descriptor,
+        JSON.stringify({
+          path,
+          runDir,
+          port: appEnv.PORT,
+          database: appEnv.MONGODB_DB,
+        }),
+        { flag: "wx", mode: 0o600 },
+      );
+    } catch (error) {
+      if (error.code === "EEXIST")
+        throw new Error(
+          "A demo session already exists in this checkout. If its launcher was killed, inspect .hub-demo-session.json before removing it.",
+        );
+      throw error;
+    }
+    sessionFile = descriptor;
+    console.log(
+      `GraphiQL Bearer token file: ${join(runDir, "fixtures/secrets/local-token")}`,
+    );
+    console.log(`GraphiQL: http://127.0.0.1:${appEnv.PORT}/graphql`);
+    console.log("Demo command: npm run demo");
+    return await exited;
   } finally {
-    if (!shutdown) terminateChildren("SIGTERM");
-    await results;
+    try {
+      if (sessionFile) unlinkSync(sessionFile);
+    } finally {
+      if (!shutdown) terminateChildren("SIGTERM");
+      await results;
+    }
   }
 }
 

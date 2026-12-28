@@ -61,22 +61,23 @@ export function validCarrier(value: unknown): value is string {
 }
 
 const stages = {
-  webhook: { name: "ingress", number: 1 },
-  event: { name: "persist", number: 2 },
-  delivery: { name: "delivery", number: 3 },
+  webhook: "ingress",
+  event: "persist",
+  delivery: "delivery",
 } as const;
+export type StageName = (typeof stages)[Stage];
 export type InternalSpan = {
-  name: "ingress" | "persist" | "delivery";
+  name: StageName;
   traceId: string;
   spanId: string;
   parentSpanId?: string;
   startTimeMs: number;
   endTimeMs: number;
   status: "OK" | "ERROR";
-  attributes: { "hub.stage": 1 | 2 | 3; "hub.delivery_attempt"?: number };
+  attributes: { "hub.stage": StageName; "hub.delivery_attempt"?: number };
 };
 type MetricPoint = {
-  attributes: { "hub.stage": 1 | 2 | 3; "hub.result": Result };
+  attributes: { "hub.stage": StageName; "hub.result": Result };
   value: number;
 };
 
@@ -120,7 +121,7 @@ export function createStageSource(
           : attempt !== undefined)
       )
         throw new Error("Invalid stage context");
-      const { number, name } = stages[stage];
+      const name = stages[stage];
       const allowedResults: readonly Result[] = resultsByStage[stage];
       const traceId = parent?.slice(3, 35) ?? randomBytes(16).toString("hex");
       const spanId = randomBytes(8).toString("hex");
@@ -135,9 +136,9 @@ export function createStageSource(
           const endTimeMs = Date.now();
           if (!Number.isSafeInteger(endTimeMs) || endTimeMs < startedAt)
             throw new Error("Invalid stage interval");
-          const key = `${number}/${result}`;
+          const key = `${name}/${result}`;
           const point = points.get(key) ?? {
-            attributes: { "hub.stage": number, "hub.result": result },
+            attributes: { "hub.stage": name, "hub.result": result },
             value: 0,
           };
           point.value++;
@@ -159,7 +160,7 @@ export function createStageSource(
                 ? "OK"
                 : "ERROR",
             attributes: {
-              "hub.stage": number,
+              "hub.stage": name,
               ...(attempt === undefined
                 ? {}
                 : { "hub.delivery_attempt": attempt }),

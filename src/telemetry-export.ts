@@ -2,6 +2,7 @@ import {
   createStageSource,
   type InternalSpan,
   type Result,
+  type StageName,
   type Telemetry,
 } from "./telemetry.ts";
 
@@ -13,7 +14,7 @@ type ExportSink = {
     name: "hub.operations",
     unit: "1",
     increment: 1,
-    attributes: { "hub.stage": 1 | 2 | 3; "hub.result": Result },
+    attributes: { "hub.stage": StageName; "hub.result": Result },
   ): void | Promise<void>;
 };
 export function prepareSourceExport(sink: ExportSink) {
