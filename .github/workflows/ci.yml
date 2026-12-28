@@ -21,6 +21,18 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Install Docker Compose
+        env:
+          COMPOSE_VERSION: "5.8.1"
+          COMPOSE_SHA256: cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359
+        run: |
+          set -euo pipefail
+          plugin="$RUNNER_TEMP/docker-compose"
+          curl -fsSL --retry 3 "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64" -o "$plugin"
+          echo "$COMPOSE_SHA256  $plugin" | sha256sum --check -
+          install -Dm755 "$plugin" "${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins/docker-compose"
+          docker compose version
+          test "$(docker compose version --short)" = "$COMPOSE_VERSION"
       - run: npm ci
       - run: npm run ci:local
 
