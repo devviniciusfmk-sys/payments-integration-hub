@@ -27,11 +27,31 @@ export function checkScalingEvidence(
 ): string[] {
   const errors: string[] = [];
   const reports = new Map<string, unknown>();
+  const sweepShas = new Set<string>();
   const prose = text
     // Scenario labels are workload multipliers, never observed results.
     .replace(/^\| (?:10|100)x estimate \|/gm, "| estimate |")
     .replace(reference, (_, number, path, metric) => {
       try {
+        // The concurrency sweep is a single run, separate from the five-round summary.
+        const sweep = /^evidence\/bench\/concurrency-([1-9]\d*)\.json$/.exec(
+          path,
+        );
+        if (sweep) {
+          const run = JSON.parse(read(path));
+          assert.equal(run.workload.concurrency, Number(sweep[1]));
+          assert.equal(
+            run.workload.requests,
+            run.ingress.accepted + run.ingress.duplicate,
+          );
+          assert(run.ingress.elapsedMs > 0);
+          const rate = (run.workload.requests * 1000) / run.ingress.elapsedMs;
+          assert(Math.abs(rate - run.ingress.requestsPerSecond) < 1e-8);
+          assert.equal(metric, "ingress.requestsPerSecond");
+          assert(matchesMetric(run.ingress.requestsPerSecond, number));
+          sweepShas.add(run.sha);
+          return "";
+        }
         if (!reports.has(path)) {
           const summary = JSON.parse(read(path));
           assert.equal(
@@ -69,6 +89,10 @@ export function checkScalingEvidence(
       return "";
     })
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  for (const sha of sweepShas) {
+    if (![...reports.values()].some((report) => lookup(report, "sha") === sha))
+      errors.push("concurrency sweep must match the measured summary commit");
+  }
   if (reports.size > 1)
     errors.push("scaling figures must use one bench result");
   if (/\p{Decimal_Number}/u.test(prose))

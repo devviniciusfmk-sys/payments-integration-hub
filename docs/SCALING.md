@@ -1,6 +1,6 @@
 # Scaling
 
-The [concurrency sweep](evidence/README.md#load) peaked near the rate observed with ten requests in flight. Moving from ten to fifty and then to one hundred fifty raised tail latency while throughput fell slightly. More connections alone will not clear that queue.
+The [concurrency sweep](evidence/README.md#load) peaked at [381](evidence/bench/concurrency-10.json#ingress.requestsPerSecond) requests/s with ten requests in flight. At higher concurrency, tail latency rose while throughput fell slightly. More connections alone will not clear that queue.
 
 | Scenario | Evidence or assumption | First pressure point and response |
 | --- | --- | --- |

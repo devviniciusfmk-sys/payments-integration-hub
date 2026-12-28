@@ -124,6 +124,32 @@ test("allows only correctly rounded values and explicit estimate labels", () => 
     expect(checkScalingEvidence(raw, read)).not.toEqual([]);
 });
 
+test("checks the sweep against elapsed time and the baseline commit", () => {
+  const { files, read, citation, summary } = fixture();
+  const path = "evidence/bench/concurrency-10.json";
+  const text = citation + " [381](" + path + "#ingress.requestsPerSecond)";
+  const run = {
+    sha: summary.sha,
+    workload: { requests: 600, concurrency: 10 },
+    ingress: {
+      accepted: 200,
+      duplicate: 400,
+      elapsedMs: 1576,
+      requestsPerSecond: 600000 / 1576,
+    },
+  };
+  files.set(path, JSON.stringify(run));
+  expect(checkScalingEvidence(text, read)).toEqual([]);
+  expect(checkScalingEvidence(text.replace("381", "382"), read)).not.toEqual(
+    [],
+  );
+  files.set(path, JSON.stringify({ ...run, sha: "b".repeat(40) }));
+  expect(checkScalingEvidence(text, read)).not.toEqual([]);
+  run.ingress.elapsedMs = 400;
+  files.set(path, JSON.stringify(run));
+  expect(checkScalingEvidence(text, read)).not.toEqual([]);
+});
+
 test("rejects repeated rounds, different workload, small loads and mixed SHA", () => {
   const { originals } = fixture();
   expect(() => buildSeries(originals.slice(1))).toThrow();
