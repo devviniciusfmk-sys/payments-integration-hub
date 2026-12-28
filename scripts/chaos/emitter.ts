@@ -18,7 +18,18 @@ export async function emitEvents(options: {
   sleep: (ms: number) => Promise<void>;
   now?: () => number;
   maxRetries?: number;
+  from?: number;
+  to?: number;
 }) {
+  const { from = 0, to = 1000 } = options;
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    to > 1000 ||
+    from >= to
+  )
+    throw new Error("invalid emitter range");
   const maxRetries = options.maxRetries ?? 8;
   if (
     !Number.isInteger(maxRetries) ||
@@ -28,7 +39,7 @@ export async function emitEvents(options: {
   )
     throw new Error("invalid emitter configuration");
   const clock = options.now ?? Date.now;
-  for (let index = 0; index < 1000; index++) {
+  for (let index = from; index < to; index++) {
     const id = eventId(options.runId, index);
     const body = JSON.stringify({
       id,

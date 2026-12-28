@@ -2,6 +2,8 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { chaosRefusal } from "../../src/config.ts";
 
+class ReceiptHttpError extends Error {}
+
 const receipt = z.object({
   id: z.string().regex(/^msg_[a-f0-9]{24}$/),
   receivedAt: z.iso.datetime(),
@@ -20,7 +22,9 @@ export async function readReceipts(
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok)
-    throw new Error(`receipt collection failed: HTTP ${response.status}`);
+    throw new ReceiptHttpError(
+      `receipt collection failed: HTTP ${response.status}`,
+    );
   return z
     .array(receipt)
     .max(10000)
@@ -33,8 +37,12 @@ if (
 ) {
   try {
     console.log(JSON.stringify(await readReceipts(process.env, fetch)));
-  } catch {
-    console.error("Receipt collection failed or was refused");
+  } catch (error) {
+    console.error(
+      error instanceof ReceiptHttpError
+        ? error.message
+        : "Receipt collection failed or was refused",
+    );
     process.exitCode = 1;
   }
 }
