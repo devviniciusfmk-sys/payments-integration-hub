@@ -59,6 +59,8 @@ const db = {
 } as unknown as Db;
 export function loadConfig() {
   return {
+    workerConcurrency: 1,
+    workerEndpointConcurrency: 1,
     telemetryEnabled: true,
     logLevel: "silent",
     maxBodyBytes: 32768,
@@ -93,7 +95,10 @@ export function workerMigrationsReady() {
 export function createMongoPaymentProjector() {
   return undefined;
 }
-export async function workOnce() {
+export async function claim() {
+  return { endpointId: "shutdown-fixture" };
+}
+export async function processClaim() {
   console.log("delivery-start");
   console.log("draining");
   const interrupted = new Promise<void>((resolve) =>
@@ -181,6 +186,7 @@ const replacements = new Set([
   "../config.ts",
   "./db/payments.ts",
   "./process.ts",
+  "./queue.ts",
   "./db/client.ts",
   "../db/client.ts",
   "./db/migrate.ts",
