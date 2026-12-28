@@ -86,6 +86,13 @@ See the [tracing setup](docs/E10-EXTERNAL.md) to capture a trace locally.
 
 In the [recovery exercise](docs/evidence/README.md#recovery), `npm run chaos` sent 1,000 events while the worker and then MongoDB were stopped with `SIGKILL`. All 1,000 deliveries succeeded. The receiver recorded one extra receipt, so consumers still need to handle retries.
 
+## Roadmap
+
+- Compare the current index with an index on status and destination in large queues with an offline destination.
+- Measure incoming requests and outgoing deliveries while both are running.
+- Test stopping and resuming master key rotation.
+- Test the integrations with real gateway sandbox accounts.
+
 ## Explore the hub
 
 - [Architecture](docs/ARCHITECTURE.md)
