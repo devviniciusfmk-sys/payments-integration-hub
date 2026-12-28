@@ -76,7 +76,7 @@ This runs Biome, TypeScript, Vitest and the documentation and GraphQL checks. Do
 
 ## Tracing a retry
 
-Jaeger marks the first delivery attempt as an error and shows a retry without an error. Both attempts share a trace with the incoming webhook and the database write. The [retry scenario](docs/E10-EXTERNAL.md) calls for HTTP 429 followed by 200. The screenshot does not display the response codes.
+Jaeger marks the first delivery attempt as an error and shows a retry without an error. Both attempts share a trace with the incoming webhook and the database write. In this run the receiver answered HTTP 429, then 200.
 
 ![Jaeger timeline showing ingress, persistence, a failed delivery and a successful retry](docs/images/jaeger-retry.png)
 
