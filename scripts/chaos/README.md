@@ -18,7 +18,7 @@ npm run chaos
 
 ## Validate the evidence
 
-The launcher prints the directory holding `report.json`, `observations.json`, `summary.json` and `SHA256SUMS` after it verifies the collected evidence. The report holds persisted events, deliveries, lease tokens, attempt times and signed receipts retrieved over loopback inside the fake receiver. The observations include the full checkout SHA, run ID, attempt budget and the outage and recovery times for both original targets. The summary includes counts, repeated receipts, projected payments and captured minor units. A missing receipt, failed collection, unverified recovery or wrong total returns a nonzero exit code.
+The launcher prints the directory holding `report.json`, `observations.json`, `summary.json` and `SHA256SUMS` after it verifies the collected evidence. The report holds persisted events, deliveries, lease tokens, attempt times and receipts for signature-verified deliveries retrieved over loopback inside the fake receiver. The observations include the full checkout SHA, run ID, attempt budget and the outage and recovery times for both original targets. The summary includes counts, repeated receipts, projected payments and captured minor units. A missing receipt, failed collection, unverified recovery or wrong total returns a nonzero exit code.
 
 Compare the captured files with the [report verifier](report.ts). Pass the actual paths, commit, run ID and one argument per endpoint in the expected set.
 
