@@ -41,3 +41,52 @@ test("rejects an unbounded retry delay", async () => {
     }),
   ).rejects.toThrow("invalid Retry-After");
 });
+
+test.each(["503", "network"])(
+  "retries %s with the same event and bounded attempts",
+  async (failure) => {
+    const bodies: string[] = [];
+    let calls = 0;
+    const request: typeof fetch = async (_url, init) => {
+      calls++;
+      if (calls <= 2) {
+        bodies.push(String(init?.body));
+        if (failure === "network") throw new TypeError("network");
+        return new Response(null, { status: 503 });
+      }
+      if (calls === 3) bodies.push(String(init?.body));
+      return new Response(null, { status: 200 });
+    };
+    await emitEvents({
+      runId: "a".repeat(24),
+      secret: "x".repeat(32),
+      request,
+      sleep: async () => {},
+      maxRetries: 2,
+    });
+    expect(new Set(bodies).size).toBe(1);
+    expect(calls).toBe(1002);
+  },
+);
+
+test.each(["503", "network"])(
+  "fails after the %s retry budget",
+  async (failure) => {
+    let calls = 0;
+    const request: typeof fetch = async () => {
+      calls++;
+      if (failure === "network") throw new TypeError("network");
+      return new Response(null, { status: 503 });
+    };
+    await expect(
+      emitEvents({
+        runId: "a".repeat(24),
+        secret: "x".repeat(32),
+        request,
+        sleep: async () => {},
+        maxRetries: 2,
+      }),
+    ).rejects.toThrow();
+    expect(calls).toBe(3);
+  },
+);

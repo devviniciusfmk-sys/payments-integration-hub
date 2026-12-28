@@ -48,20 +48,34 @@ export async function emitEvents(options: {
       const digest = createHmac("sha256", options.secret)
         .update(`${stamp}.${body}`)
         .digest("hex");
-      const response = await options.request(
-        "http://api:3000/webhooks/con_hubfixture00000001",
-        {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(30000),
-          headers: {
-            "content-type": "application/json",
-            "stripe-signature": `t=${stamp},v1=${digest}`,
+      let response: Response;
+      try {
+        response = await options.request(
+          "http://api:3000/webhooks/con_hubfixture00000001",
+          {
+            method: "POST",
+            redirect: "error",
+            signal: AbortSignal.timeout(30000),
+            headers: {
+              "content-type": "application/json",
+              "stripe-signature": `t=${stamp},v1=${digest}`,
+            },
+            body,
           },
-          body,
-        },
-      );
+        );
+      } catch (error) {
+        if (attempt >= maxRetries)
+          throw new Error(`network retry limit at index ${index}`, {
+            cause: error,
+          });
+        await options.sleep(Math.min(1000 * 2 ** attempt, 10000));
+        continue;
+      }
       if (response.ok) break;
+      if (response.status === 503 && attempt < maxRetries) {
+        await options.sleep(Math.min(1000 * 2 ** attempt, 10000));
+        continue;
+      }
       if (response.status !== 429 || attempt >= maxRetries)
         throw new Error(
           `emission failed at index ${index}: HTTP ${response.status}`,
