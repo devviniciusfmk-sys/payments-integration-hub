@@ -62,6 +62,7 @@ services:
     environment:
       NODE_ENV: test
       CHAOS_ENABLED: "1"
+      CHAOS_SHA: ${CHAOS_SHA:?CHAOS_SHA is required}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-}
       CURSOR_HMAC_SECRET:
       HOST: 0.0.0.0
@@ -70,6 +71,7 @@ services:
       MONGODB_DB: hub_chaos
       AUTH_TOKENS_FILE: /run/hub/auth.json
       STRIPE_FIXTURE_SECRET:
+      FAKE_RECEIVER_SECRET:
       ADYEN_FIXTURE_HMAC_KEY:
       ENCRYPTION_KEYS:
       ENCRYPTION_ACTIVE_KEY:
