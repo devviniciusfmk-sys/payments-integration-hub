@@ -14,14 +14,12 @@ bash scripts/start-local.sh
 npm run demo  # in a second terminal, once the launcher is ready
 ```
 
-| Local measurement | Result |
-| --- | ---: |
-| Lowest ingress rate across five bursts | 340 requests/s |
-| Highest request latency at the 95th percentile | 1,631 ms |
-| Lowest delivery rate | 323 deliveries/s |
-| Recovery after worker and database interruptions | 1,000/1,000 deliveries, one repeated receipt |
+| Concurrent requests | Requests/s | Request latency p95 |
+| --- | ---: | ---: |
+| 600 (worst result for each metric over five runs) | 340 | 1,631 ms |
+| 10 (one run) | 381 | 39 ms |
 
-[Measurements and raw data](docs/evidence/README.md) come from commit `52d4a7f7175c`. Each burst sent 600 concurrent requests, including 400 duplicates. Ingress and delivery were timed separately. All payments and receivers were synthetic.
+In the five bursts, each batch contained 200 unique webhooks and 400 duplicates. In the separate delivery phase, the lowest rate was about 323 deliveries/s. The highest p95 for claiming a queued job was 10 ms. [See the machine, workload and raw results](docs/evidence/README.md) for `52d4a7f7175c`. All payments and receivers were synthetic.
 
 ## Run the demo
 
@@ -33,7 +31,7 @@ Press Ctrl+C in the launcher terminal and wait for cleanup. See [local setup](do
 
 ## How it works
 
-I built it to go deep on Node.js, GraphQL and MongoDB.
+I built this hub to go deep on Node.js, GraphQL and MongoDB.
 
 ```mermaid
 flowchart LR
@@ -48,9 +46,19 @@ flowchart LR
     Reconcile --> Discrepancies["Discrepancy records"]
 ```
 
-## Explore the hub
+## Tracing a retry
 
-Run `npm run chaos` in a disposable environment to reproduce the recovery exercise. The [recovery report](docs/evidence/chaos/summary.json) counts receipts separately from deliveries. See a [retry trace in Jaeger](docs/images/jaeger-retry.png).
+The receiver returned HTTP 429 on the first attempt. The worker retried and the second delivery succeeded. In Jaeger, both attempts belong to the same trace as the incoming webhook and the database write.
+
+![Jaeger timeline showing ingress, persistence, a failed delivery and a successful retry](docs/images/jaeger-retry.png)
+
+See the [tracing setup](docs/E10-EXTERNAL.md) to capture a trace locally.
+
+## Recovery
+
+In the [recovery exercise](docs/evidence/README.md#recovery), `npm run chaos` sent 1,000 events while the worker and then MongoDB were stopped with `SIGKILL`. All 1,000 deliveries succeeded. The receiver recorded one extra receipt, so consumers still need to handle retries.
+
+## Explore the hub
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Runbook](docs/RUNBOOK.md)

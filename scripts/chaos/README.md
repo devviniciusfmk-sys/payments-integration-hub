@@ -18,7 +18,7 @@ npm run chaos
 
 ## Recovery result
 
-On commit `52d4a7f7175c`, `npm run chaos` interrupted the worker and then MongoDB. All 1,000 events reached their destination. The receiver recorded one extra receipt. The 250 projected payments totaled 400,000 USD minor units. See the [summary](../../docs/evidence/chaos/summary.json) and [outage observations](../../docs/evidence/chaos/observations.json).
+On commit `52d4a7f7175c`, `npm run chaos` stopped the worker and then MongoDB with `SIGKILL`. All 1,000 events reached their destination. The receiver recorded one extra receipt. The 250 projected payments matched the expected total. See the [summary](../../docs/evidence/chaos/summary.json) and [outage observations](../../docs/evidence/chaos/observations.json).
 
 ## Validate the evidence
 
